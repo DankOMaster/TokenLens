@@ -35,6 +35,38 @@ export const PROVIDER_META = {
     accent: '#10b981',
     description: 'OpenAI Codex CLI session rollouts',
   },
+  cline: {
+    id: 'cline',
+    name: 'Cline / Roo',
+    shortName: 'Cline',
+    color: '#f472b6',
+    accent: '#ec4899',
+    description: 'VS Code Cline & Roo Code task transcripts',
+  },
+  opencode: {
+    id: 'opencode',
+    name: 'OpenCode',
+    shortName: 'OpenCode',
+    color: '#2dd4bf',
+    accent: '#14b8a6',
+    description: 'OpenCode local message storage',
+  },
+  aider: {
+    id: 'aider',
+    name: 'Aider',
+    shortName: 'Aider',
+    color: '#fbbf24',
+    accent: '#f59e0b',
+    description: 'Aider chat history token logs',
+  },
+  cursor: {
+    id: 'cursor',
+    name: 'Cursor',
+    shortName: 'Cursor',
+    color: '#60a5fa',
+    accent: '#3b82f6',
+    description: 'Cursor agent & composer session exports',
+  },
   custom: {
     id: 'custom',
     name: 'Custom Log',
@@ -56,6 +88,11 @@ export function expandHome(filePath) {
 
 export function getDefaultConfig() {
   const home = os.homedir();
+  const appData = process.env.APPDATA || path.join(home, 'Library', 'Application Support');
+  const clineTasksDirs = [
+    path.join(appData, 'Code', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'tasks'),
+    path.join(appData, 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'tasks'),
+  ];
   return {
     providers: {
       antigravity: {
@@ -76,6 +113,22 @@ export function getDefaultConfig() {
           path.join(home, '.codex', 'sessions'),
           path.join(home, '.codex', 'archived_sessions'),
         ],
+      },
+      cline: {
+        enabled: true,
+        paths: clineTasksDirs,
+      },
+      opencode: {
+        enabled: true,
+        paths: [path.join(home, '.local', 'share', 'opencode', 'storage', 'message')],
+      },
+      aider: {
+        enabled: true,
+        paths: [process.cwd()],
+      },
+      cursor: {
+        enabled: true,
+        paths: [path.join(home, '.cursor', 'sessions')],
       },
     },
     customSources: [],

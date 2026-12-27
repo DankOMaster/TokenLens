@@ -55,6 +55,14 @@
       </nav>
 
       <div class="topbar-actions">
+        <label class="sr-only" for="dateRangeSelect">Filter by time range</label>
+        <select id="dateRangeSelect" class="select-subtle" aria-label="Filter by time range">
+          <option value="all">All Time</option>
+          <option value="1">Last 24h</option>
+          <option value="7">Last 7d</option>
+          <option value="30">Last 30d</option>
+        </select>
+
         <label class="sr-only" for="providerSelect">Filter by AI tool</label>
         <select id="providerSelect" class="select-subtle" aria-label="Filter by AI tool">
           <option value="all">All AI Tools</option>
@@ -62,6 +70,10 @@
           <option value="gemini-cli">Gemini CLI</option>
           <option value="claude-code">Claude Code</option>
           <option value="codex">OpenAI Codex</option>
+          <option value="cline">Cline / Roo</option>
+          <option value="opencode">OpenCode</option>
+          <option value="aider">Aider</option>
+          <option value="cursor">Cursor</option>
         </select>
 
         <button type="button" class="btn-subtle" id="btnSafeView" aria-pressed="false" title="Hide prompt text and project names for safe screenshots or screen-sharing">
@@ -74,7 +86,7 @@
       </div>
     </header>
 
-    <input type="file" id="fileDropInput" accept=".jsonl,.json" multiple class="sr-only" />
+    <input type="file" id="fileDropInput" accept=".jsonl,.json,.md" multiple class="sr-only" />
 
     <main class="main-content">
       <!-- TAB 1: OVERVIEW -->
@@ -108,6 +120,7 @@
                 <button type="button" class="mini-btn active" data-breakdown="provider">Tools</button>
                 <button type="button" class="mini-btn" data-breakdown="model">Models</button>
                 <button type="button" class="mini-btn" data-breakdown="tool">Bloat</button>
+                <button type="button" class="mini-btn" data-breakdown="trend">Trend</button>
               </div>
             </div>
             <div class="breakdown-list" id="breakdownList"></div>
@@ -251,10 +264,11 @@
         <article class="card drop-card">
           <div>
             <h2>Analyze Your Own Logs Privately</h2>
-            <p class="muted">Drop any Antigravity, Gemini CLI, Claude Code, or Codex log file (<code>.jsonl</code> / <code>.json</code>). Everything stays 100% on your device — zero uploads, zero tracking.</p>
+            <p class="muted">Drop any Antigravity, Gemini CLI, Claude Code, Codex, Cline, OpenCode, Aider, or Cursor log file. Everything stays 100% on your device — zero uploads, zero tracking.</p>
           </div>
           <div class="head-actions">
             <button type="button" class="btn-primary-sm" id="btnImportFile">Choose Local Log File</button>
+            <button type="button" class="btn-subtle" id="btnExportCsv">Export CSV</button>
             <button type="button" class="btn-subtle" id="btnResetDemo">Reset Demo</button>
           </div>
         </article>

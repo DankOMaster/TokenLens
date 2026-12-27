@@ -52,10 +52,13 @@ export function parseGeminiCliSession(filePath, contentOverride = null) {
     const output = Number(tok.output ?? tok.outputTokens ?? tok.candidatesTokenCount ?? 0) || 0;
     const thoughts = Number(tok.thoughts ?? tok.thoughtsTokenCount ?? tok.thinkingTokens ?? 0) || 0;
 
-    // Gemini API promptTokenCount sometimes includes cached tokens; keep fresh input non-negative
-    const freshInput = rawInput >= cached && cached > 0 && tok.promptTokenCount !== undefined
-      ? rawInput - cached
-      : rawInput;
+    // Gemini API & Gemini CLI report total prompt input including cached tokens; avoid double-counting cached tokens
+    const freshInput =
+      tok.uncachedInput !== undefined
+        ? Number(tok.uncachedInput) || 0
+        : rawInput >= cached && cached > 0
+          ? rawInput - cached
+          : rawInput;
 
     if (freshInput === 0 && cached === 0 && output === 0 && thoughts === 0) continue;
 

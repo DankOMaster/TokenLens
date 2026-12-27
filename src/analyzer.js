@@ -41,15 +41,38 @@ export function analyzeUsage(sessions, options = {}) {
   const enrichedSessions = [];
   const allTurns = [];
 
-  // Diagnostic accumulators
+  // Diagnostic accumulators (with exact per-provider stats for accurate single-tool filtering)
+  const makeBucket = () => ({
+    tokensSaved: 0,
+    usdSaved: 0,
+    quotaSaved: 0,
+    turns: 0,
+    sessions: new Set(),
+    examples: [],
+    byProvider: new Map(),
+  });
+  const recordDiag = (bucket, provider, sessionId, tokensSaved, usdSaved, quotaSaved, example) => {
+    bucket.tokensSaved += tokensSaved;
+    bucket.usdSaved += usdSaved;
+    bucket.quotaSaved += quotaSaved;
+    bucket.turns++;
+    bucket.sessions.add(sessionId);
+    if (example && bucket.examples.length < 3) bucket.examples.push(example);
+    const p = bucket.byProvider.get(provider) || { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0 };
+    p.tokensSaved += tokensSaved;
+    p.usdSaved += usdSaved;
+    p.quotaSaved += quotaSaved;
+    p.turns++;
+    bucket.byProvider.set(provider, p);
+  };
   const diagData = {
-    snowball: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
-    coldCache: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
-    overkill: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
-    toolBloat: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
-    rereads: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
-    thrashing: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
-    thinking: { tokensSaved: 0, usdSaved: 0, quotaSaved: 0, turns: 0, sessions: new Set(), examples: [] },
+    snowball: makeBucket(),
+    coldCache: makeBucket(),
+    overkill: makeBucket(),
+    toolBloat: makeBucket(),
+    rereads: makeBucket(),
+    thrashing: makeBucket(),
+    thinking: makeBucket(),
   };
 
   for (const session of sessions) {
@@ -99,16 +122,15 @@ export function analyzeUsage(sessions, options = {}) {
 
         warnings.push('snowball');
         sSnowballTurns++;
-        diagData.snowball.tokensSaved += savedTokens;
-        diagData.snowball.usdSaved += savedUsd;
-        diagData.snowball.quotaSaved += savedQuota;
-        diagData.snowball.turns++;
-        diagData.snowball.sessions.add(session.id);
-        if (diagData.snowball.examples.length < 3) {
-          diagData.snowball.examples.push(
-            `${session.project} (${session.provider}): turn #${i + 1} hit ${formatK(contextTokens)} ctx`,
-          );
-        }
+        recordDiag(
+          diagData.snowball,
+          session.provider,
+          session.id,
+          savedTokens,
+          savedUsd,
+          savedQuota,
+          `${session.project} (${session.provider}): turn #${i + 1} hit ${formatK(contextTokens)} ctx`,
+        );
       }
 
       // TL002: Cold Cache / Cache Miss Spikes (after turn 0)
@@ -120,17 +142,18 @@ export function analyzeUsage(sessions, options = {}) {
         const savedQuota = ((missedTokens * 0.9) / 10_000) * cost.pricing.quotaWeight;
 
         warnings.push('cold-cache');
-        diagData.coldCache.tokensSaved += Math.round(missedTokens * 0.85);
-        diagData.coldCache.usdSaved += savedUsd;
-        diagData.coldCache.quotaSaved += savedQuota;
-        diagData.coldCache.turns++;
-        diagData.coldCache.sessions.add(session.id);
-        if (diagData.coldCache.examples.length < 3) {
-          const reason = gapSeconds >= thresholds.idleCacheBreakSeconds
-            ? `after ${Math.round(gapSeconds / 60)}m idle gap`
-            : `only ${Math.round(cacheHitRate * 100)}% cached`;
-          diagData.coldCache.examples.push(`${session.project}: ${formatK(turn.inputTokens)} uncached (${reason})`);
-        }
+        const reason = gapSeconds >= thresholds.idleCacheBreakSeconds
+          ? `after ${Math.round(gapSeconds / 60)}m idle gap`
+          : `only ${Math.round(cacheHitRate * 100)}% cached`;
+        recordDiag(
+          diagData.coldCache,
+          session.provider,
+          session.id,
+          Math.round(missedTokens * 0.85),
+          savedUsd,
+          savedQuota,
+          `${session.project}: ${formatK(turn.inputTokens)} uncached (${reason})`,
+        );
       }
 
       // TL003: Flagship Model Overkill on Simple Turns
@@ -150,16 +173,15 @@ export function analyzeUsage(sessions, options = {}) {
 
         if (savedUsd > 0.001 || savedQuota > 0.2) {
           warnings.push('overkill');
-          diagData.overkill.tokensSaved += Math.round(totalTurnTokens * 0.35);
-          diagData.overkill.usdSaved += savedUsd;
-          diagData.overkill.quotaSaved += savedQuota;
-          diagData.overkill.turns++;
-          diagData.overkill.sessions.add(session.id);
-          if (diagData.overkill.examples.length < 3) {
-            diagData.overkill.examples.push(
-              `"${(turn.prompt || '').slice(0, 48)}" on ${cost.pricing.label} → ${alt.label}`,
-            );
-          }
+          recordDiag(
+            diagData.overkill,
+            session.provider,
+            session.id,
+            Math.round(totalTurnTokens * 0.35),
+            savedUsd,
+            savedQuota,
+            `"${(turn.prompt || '').slice(0, 48)}" on ${cost.pricing.label} → ${alt.label}`,
+          );
         }
       }
 
@@ -174,17 +196,16 @@ export function analyzeUsage(sessions, options = {}) {
         const savedQuota = ((estToolTokens * 0.65 + savedTokens * 0.1) / 10_000) * cost.pricing.quotaWeight;
 
         warnings.push('tool-bloat');
-        diagData.toolBloat.tokensSaved += savedTokens;
-        diagData.toolBloat.usdSaved += savedUsd;
-        diagData.toolBloat.quotaSaved += savedQuota;
-        diagData.toolBloat.turns++;
-        diagData.toolBloat.sessions.add(session.id);
-        if (diagData.toolBloat.examples.length < 3) {
-          const toolName = turn.toolCalls?.[0]?.name || 'tool';
-          diagData.toolBloat.examples.push(
-            `${toolName} dumped ${(turn.toolOutputBytes / 1024).toFixed(1)} KB (${formatK(estToolTokens)} tok × ${remainingTurns} turns)`,
-          );
-        }
+        const toolName = turn.toolCalls?.[0]?.name || 'tool';
+        recordDiag(
+          diagData.toolBloat,
+          session.provider,
+          session.id,
+          savedTokens,
+          savedUsd,
+          savedQuota,
+          `${toolName} dumped ${(turn.toolOutputBytes / 1024).toFixed(1)} KB (${formatK(estToolTokens)} tok × ${remainingTurns} turns)`,
+        );
       }
 
       // TL005: Redundant File Re-Reads
@@ -202,14 +223,15 @@ export function analyzeUsage(sessions, options = {}) {
             const savedQuota = (estReReadTokens / 10_000) * cost.pricing.quotaWeight;
 
             if (!warnings.includes('reread')) warnings.push('reread');
-            diagData.rereads.tokensSaved += estReReadTokens;
-            diagData.rereads.usdSaved += savedUsd;
-            diagData.rereads.quotaSaved += savedQuota;
-            diagData.rereads.turns++;
-            diagData.rereads.sessions.add(session.id);
-            if (diagData.rereads.examples.length < 3) {
-              diagData.rereads.examples.push(`Re-read ${shortPath(tc.target)} (${prevCount + 1}× in one session)`);
-            }
+            recordDiag(
+              diagData.rereads,
+              session.provider,
+              session.id,
+              estReReadTokens,
+              savedUsd,
+              savedQuota,
+              `Re-read ${shortPath(tc.target)} (${prevCount + 1}× in one session)`,
+            );
           }
         }
       }
@@ -226,16 +248,15 @@ export function analyzeUsage(sessions, options = {}) {
           const savedUsd = cost.totalUsd * 0.7;
           const savedQuota = cost.quotaUnits * 0.7;
           warnings.push('thrash');
-          diagData.thrashing.tokensSaved += wastedTokens;
-          diagData.thrashing.usdSaved += savedUsd;
-          diagData.thrashing.quotaSaved += savedQuota;
-          diagData.thrashing.turns++;
-          diagData.thrashing.sessions.add(session.id);
-          if (diagData.thrashing.examples.length < 3) {
-            diagData.thrashing.examples.push(
-              `Repeated ${turn.toolCalls[0]?.name || 'tool'} ${repeatToolStreak + 1}× consecutively`,
-            );
-          }
+          recordDiag(
+            diagData.thrashing,
+            session.provider,
+            session.id,
+            wastedTokens,
+            savedUsd,
+            savedQuota,
+            `Repeated ${turn.toolCalls[0]?.name || 'tool'} ${repeatToolStreak + 1}× consecutively`,
+          );
         }
       } else {
         repeatToolStreak = 0;
@@ -250,16 +271,15 @@ export function analyzeUsage(sessions, options = {}) {
         const savedQuota = ((trimTokens * 4) / 10_000) * cost.pricing.quotaWeight;
 
         warnings.push('high-thinking');
-        diagData.thinking.tokensSaved += trimTokens;
-        diagData.thinking.usdSaved += savedUsd;
-        diagData.thinking.quotaSaved += savedQuota;
-        diagData.thinking.turns++;
-        diagData.thinking.sessions.add(session.id);
-        if (diagData.thinking.examples.length < 3) {
-          diagData.thinking.examples.push(
-            `${Math.round(thinkingRatio * 100)}% of output was hidden thinking (${formatK(turn.thinkingTokens)} tok)`,
-          );
-        }
+        recordDiag(
+          diagData.thinking,
+          session.provider,
+          session.id,
+          trimTokens,
+          savedUsd,
+          savedQuota,
+          `${Math.round(thinkingRatio * 100)}% of output was hidden thinking (${formatK(turn.thinkingTokens)} tok)`,
+        );
       }
 
       // Update tool stats
@@ -630,6 +650,16 @@ function buildDiagnostics(diagData, totals, thresholds) {
     const bucket = diagData[def.key];
     if (!bucket || bucket.turns === 0) continue;
 
+    const byProvider = {};
+    for (const [pid, stats] of (bucket.byProvider || new Map()).entries()) {
+      byProvider[pid] = {
+        turns: stats.turns,
+        estimatedTokensSaved: Math.round(stats.tokensSaved),
+        estimatedUsdSaved: round4(stats.usdSaved),
+        estimatedQuotaSaved: round2(stats.quotaSaved),
+      };
+    }
+
     list.push({
       code: def.code,
       title: def.title,
@@ -646,6 +676,7 @@ function buildDiagnostics(diagData, totals, thresholds) {
       impactPct:
         totals.totalTokens > 0 ? round2(Math.min(60, (bucket.tokensSaved / totals.totalTokens) * 100)) : 0,
       examples: bucket.examples,
+      byProvider,
     });
   }
 

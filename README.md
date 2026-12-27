@@ -75,9 +75,13 @@ Compare fast vs. flagship models (`Gemini 4 Hydrogen` vs `Neon High`, `Claude Ha
 | AI Coding Tool | Local Log Path Auto-Discovered | Accurate Parsing |
 | :--- | :--- | :--- |
 | **Google Antigravity** | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Parses `PLANNER_RESPONSE` fresh input, cache reads, output, thinking & truncated tool bytes |
-| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.json` & `*.jsonl` | Parses `tokens.input`, `tokens.cached`, `tokens.output`, `tokens.thoughts` & tool results |
-| **Claude Code** | `~/.claude/projects/**/*.jsonl` | Deduplicates split multi-block assistant lines by `message.id` (no 2×–3× double-counting) |
+| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.json` & `*.jsonl` | Parses `tokens.input`, `tokens.cached` (no double-count), `tokens.output`, `tokens.thoughts` & tool results |
+| **Claude Code** | `~/.claude/projects/**/*.jsonl` | Deduplicates split multi-block assistant lines by `message.id` & preserves repo names via `cwd` |
 | **OpenAI Codex CLI** | `~/.codex/sessions/**/*.jsonl` & `archived_sessions/` | Sums `last_token_usage` deltas, skips duplicate watermarks & separates `cached_input_tokens` |
+| **Cline / Roo Code** | VS Code `globalStorage/*/tasks/*/ui_messages.json` | Parses `api_req_started` input, output, cache read & cache write metrics |
+| **OpenCode** | `~/.local/share/opencode/storage/message/` | Parses message `tokens.input`, `output`, `cache.read/write` & `reasoning` |
+| **Aider** | `.aider.chat.history.md` | Parses `Tokens: ... sent, ... cache hit, ... received` session blocks |
+| **Cursor** | `~/.cursor/sessions/*.jsonl` & `*.json` | Parses agent/composer session exports |
 | **Custom JSONL Agent** | Configured via `tokenlens.config.json` | Map any custom JSONL log schema with dot-path selectors |
 
 ---
@@ -93,17 +97,35 @@ TokenLens is designed so **nothing private of yours — or anyone else's — is 
 
 ---
 
-## CLI Reference
+## CLI & MCP Reference
 
 ```bash
-npx @dankomaster/tokenlens                  # Launch live local dashboard (auto-opens browser)
-npx @dankomaster/tokenlens ui --demo        # Launch Demo Mode (add --no-open to skip browser)
-npx @dankomaster/tokenlens top              # Live refreshing terminal monitor
-npx @dankomaster/tokenlens summary          # Instant terminal usage & savings summary
-npx @dankomaster/tokenlens audit --json     # Detailed TL001-TL007 waste findings
-npx @dankomaster/tokenlens fix --write      # Write tailored TOKENLENS_RULES.md & .geminiignore
-npx @dankomaster/tokenlens export --redact  # Export a privacy-safe offline HTML report
-npx @dankomaster/tokenlens init             # Generate customizable tokenlens.config.json
+npx @dankomaster/tokenlens                              # Launch live local dashboard (auto-opens browser)
+npx @dankomaster/tokenlens ui --demo                    # Launch Demo Mode (auto-increments port if busy)
+npx @dankomaster/tokenlens top                          # Live refreshing terminal monitor
+npx @dankomaster/tokenlens watch --alert-context 60k    # Alert the second a chat crosses 60k tokens
+npx @dankomaster/tokenlens summary                      # Instant terminal usage & savings summary
+npx @dankomaster/tokenlens audit --json                 # Detailed TL001-TL007 waste findings
+npx @dankomaster/tokenlens fix --write                  # Write tailored TOKENLENS_RULES.md & .geminiignore
+npx @dankomaster/tokenlens export --format csv          # Export Excel/Sheets-ready CSV report
+npx @dankomaster/tokenlens export --redact              # Export a privacy-safe offline HTML report
+npx @dankomaster/tokenlens mcp                          # Zero-dependency stdio MCP server for AI agents
+npx @dankomaster/tokenlens init                         # Generate customizable tokenlens.config.json
+```
+
+### Use TokenLens Over MCP (Let Your Agent Check Its Own Burn)
+
+Add TokenLens to your Antigravity, Claude Code, Codex, or Cursor MCP config so the agent can call `tokenlens_summary`, `tokenlens_audit`, `tokenlens_check_session`, and `tokenlens_generate_fixes`:
+
+```json
+{
+  "mcpServers": {
+    "tokenlens": {
+      "command": "npx",
+      "args": ["-y", "@dankomaster/tokenlens", "mcp"]
+    }
+  }
+}
 ```
 
 ---

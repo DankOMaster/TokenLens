@@ -10,7 +10,7 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
   const lines = raw.split(/\r?\n/);
 
   const fallbackId = path.basename(filePath, '.jsonl');
-  const project = decodeClaudeProject(filePath);
+  let project = decodeClaudeProject(filePath);
   let sessionId = fallbackId;
   let currentPrompt = '';
 
@@ -28,6 +28,10 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
 
     if (obj.sessionId && sessionId === fallbackId) {
       sessionId = String(obj.sessionId);
+    }
+    if (obj.cwd && typeof obj.cwd === 'string') {
+      const base = path.basename(obj.cwd.replace(/[\\/]+$/, ''));
+      if (base) project = base;
     }
 
     if (obj.type === 'user' && obj.message) {
@@ -138,8 +142,11 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
 function decodeClaudeProject(filePath) {
   const parent = path.basename(path.dirname(filePath));
   if (!parent || parent === 'projects') return 'claude-project';
+  // Preserve hyphenated repo names after common root markers like -projects-, -repos-, -code-, -dev-
+  const marker = parent.match(/(?:^|-)(?:projects|repos|workspace|workspaces|code|dev|work|git)-(.+)$/i);
+  if (marker && marker[1]) return marker[1];
   const segments = parent.split('-').filter(Boolean);
-  return segments[segments.length - 1] || parent;
+  return segments.slice(-2).join('-') || parent;
 }
 
 export function discoverClaudeCodeFiles(rootPaths) {

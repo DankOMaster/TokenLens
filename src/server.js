@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanAllSessions } from './parsers/index.js';
-import { analyzeUsage, simulateOptimization } from './analyzer.js';
+import { analyzeUsage } from './analyzer.js';
 import { createDemoSessions, injectSimulatedTurn } from './demo.js';
 import { createSampleConfigText, PROVIDER_META } from './config.js';
 import { generateFixArtifacts } from './fixer.js';
@@ -180,6 +180,7 @@ export function createTokenLensServer(options = {}) {
 
     if (pathname === '/api/mode' && req.method === 'POST') {
       const body = await readJsonBody(req);
+      if (body === null) return sendJson(res, 413, { error: 'Payload too large' });
       if (body.mode === 'demo' || body.mode === 'live') {
         mode = body.mode;
         options._autoFallback = false;
@@ -191,6 +192,7 @@ export function createTokenLensServer(options = {}) {
 
     if (pathname === '/api/simulate' && req.method === 'POST') {
       const body = await readJsonBody(req);
+      if (body === null) return sendJson(res, 413, { error: 'Payload too large' });
       if (mode !== 'demo') {
         mode = 'demo';
       }
@@ -202,13 +204,6 @@ export function createTokenLensServer(options = {}) {
       const payload = buildPayload();
       broadcastUpdate('simulated-turn');
       return sendJson(res, 200, payload);
-    }
-
-    if (pathname === '/api/what-if' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const payload = buildPayload({ provider: body.provider || 'all' });
-      const simulation = simulateOptimization(payload.analysis, body.controls || {});
-      return sendJson(res, 200, { simulation });
     }
 
     // Serve static UI assets strictly from UI_DIR (airtight path-boundary check)
@@ -249,11 +244,16 @@ function sendJson(res, status, data) {
 function readJsonBody(req) {
   return new Promise((resolve) => {
     let raw = '';
+    let tooLarge = false;
     req.on('data', (chunk) => {
+      if (tooLarge) return;
       raw += chunk;
-      if (raw.length > 64_000) req.destroy();
+      if (raw.length > 64_000) {
+        tooLarge = true;
+      }
     });
     req.on('end', () => {
+      if (tooLarge) return resolve(null);
       try {
         resolve(raw ? JSON.parse(raw) : {});
       } catch {

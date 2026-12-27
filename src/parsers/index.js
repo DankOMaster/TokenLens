@@ -3,7 +3,35 @@ import { discoverAntigravityFiles, parseAntigravityTranscript } from './antigrav
 import { discoverGeminiCliFiles, parseGeminiCliSession } from './gemini-cli.js';
 import { discoverClaudeCodeFiles, parseClaudeCodeTranscript } from './claude-code.js';
 import { discoverCodexFiles, parseCodexSession } from './codex.js';
+import { discoverClineFiles, parseClineTask } from './cline.js';
+import { discoverOpenCodeFiles, parseOpenCodeSession } from './opencode.js';
+import { discoverAiderFiles, parseAiderHistory } from './aider.js';
+import { discoverCursorFiles, parseCursorSession } from './cursor.js';
 import { discoverCustomFiles, parseCustomJsonlFile } from './custom.js';
+
+// In-memory mtime+size parse cache so 2.5s live polling skips untouched transcripts (<2ms overhead)
+const parseCache = new Map();
+
+export function clearParseCache() {
+  parseCache.clear();
+}
+
+function parseWithCache(cacheKey, filePath, parserFn) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return null;
+  }
+  const stamp = stat.isDirectory() ? `dir:${stat.mtimeMs}` : `${stat.mtimeMs}:${stat.size}`;
+  const cached = parseCache.get(cacheKey);
+  if (cached && cached.stamp === stamp) {
+    return cached.session;
+  }
+  const session = parserFn(filePath);
+  parseCache.set(cacheKey, { stamp, session });
+  return session;
+}
 
 /**
  * Scan all configured local provider log directories and return normalized sessions + discovery diagnostics.
@@ -12,31 +40,20 @@ export function scanAllSessions(config, options = {}) {
   const onlyProviders = options.providers && options.providers.length > 0 ? new Set(options.providers) : null;
   const maxAgeDays = typeof options.days === 'number' && options.days > 0 ? options.days : null;
   const cutoffMs = maxAgeDays ? Date.now() - maxAgeDays * 86_400_000 : null;
+  const useCache = options.useCache !== false;
 
   const sessions = [];
   const sources = [];
 
   const builtInSpecs = [
-    {
-      id: 'antigravity',
-      discover: discoverAntigravityFiles,
-      parse: parseAntigravityTranscript,
-    },
-    {
-      id: 'gemini-cli',
-      discover: discoverGeminiCliFiles,
-      parse: parseGeminiCliSession,
-    },
-    {
-      id: 'claude-code',
-      discover: discoverClaudeCodeFiles,
-      parse: parseClaudeCodeTranscript,
-    },
-    {
-      id: 'codex',
-      discover: discoverCodexFiles,
-      parse: parseCodexSession,
-    },
+    { id: 'antigravity', discover: discoverAntigravityFiles, parse: parseAntigravityTranscript },
+    { id: 'gemini-cli', discover: discoverGeminiCliFiles, parse: parseGeminiCliSession },
+    { id: 'claude-code', discover: discoverClaudeCodeFiles, parse: parseClaudeCodeTranscript },
+    { id: 'codex', discover: discoverCodexFiles, parse: parseCodexSession },
+    { id: 'cline', discover: discoverClineFiles, parse: parseClineTask },
+    { id: 'opencode', discover: discoverOpenCodeFiles, parse: parseOpenCodeSession },
+    { id: 'aider', discover: discoverAiderFiles, parse: parseAiderHistory },
+    { id: 'cursor', discover: discoverCursorFiles, parse: parseCursorSession },
   ];
 
   for (const spec of builtInSpecs) {
@@ -56,7 +73,9 @@ export function scanAllSessions(config, options = {}) {
 
     for (const file of files) {
       try {
-        const session = spec.parse(file);
+        const session = useCache
+          ? parseWithCache(`${spec.id}:${file}`, file, spec.parse)
+          : spec.parse(file);
         if (!session) continue;
         if (cutoffMs && Date.parse(session.updatedAt) < cutoffMs) continue;
         sessions.push(session);
@@ -83,7 +102,9 @@ export function scanAllSessions(config, options = {}) {
 
     for (const file of files) {
       try {
-        const session = parseCustomJsonlFile(file, custom);
+        const session = useCache
+          ? parseWithCache(`custom:${custom.id || 'custom'}:${file}`, file, (f) => parseCustomJsonlFile(f, custom))
+          : parseCustomJsonlFile(file, custom);
         if (!session) continue;
         if (cutoffMs && Date.parse(session.updatedAt) < cutoffMs) continue;
         sessions.push(session);

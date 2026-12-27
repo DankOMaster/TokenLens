@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -5,7 +8,13 @@ import {
   parseGeminiCliSession,
   parseClaudeCodeTranscript,
   parseCodexSession,
+  parseClineTask,
+  parseOpenCodeSession,
+  parseAiderHistory,
+  parseCursorSession,
   parseCustomJsonlFile,
+  scanAllSessions,
+  clearParseCache,
   analyzeUsage,
   simulateOptimization,
   createDemoSessions,
@@ -17,8 +26,11 @@ import {
   sanitizePath,
   redactSensitiveText,
   sanitizePayload,
+  renderCsvReport,
+  handleMcpRequest,
 } from '../src/index.js';
 import { createTokenLensServer } from '../src/server.js';
+import { listenWithFallback, parseArgs } from '../src/cli.js';
 import { renderTerminalSummary, renderMarkdownSummary, buildStaticHtmlReport } from '../src/report.js';
 
 test('parseAntigravityTranscript extracts real token fields, thinking, tool calls, and truncated bytes', () => {
@@ -152,7 +164,7 @@ test('parseCodexSession uses last_token_usage deltas and deduplicates repeated t
   assert.equal(session.project, 'analytics');
 });
 
-test('parseGeminiCliSession parses JSON chat files with cached and thought tokens', () => {
+test('parseGeminiCliSession parses JSON chat files and avoids double-counting cached tokens', () => {
   const sample = JSON.stringify({
     sessionId: 'gcli-99',
     messages: [
@@ -161,7 +173,7 @@ test('parseGeminiCliSession parses JSON chat files with cached and thought token
         type: 'gemini',
         model: 'gemini-2.5-pro',
         timestamp: '2026-12-27T18:20:00Z',
-        tokens: { input: 9500, cached: 14000, output: 720, thoughts: 450 },
+        tokens: { input: 23500, cached: 14000, output: 720, thoughts: 450 },
         toolCalls: [{ name: 'write_file', args: { path: 'src/routes.ts' }, result: 'ok' }],
       },
     ],
@@ -171,8 +183,129 @@ test('parseGeminiCliSession parses JSON chat files with cached and thought token
   assert.ok(session);
   assert.equal(session.provider, 'gemini-cli');
   assert.equal(session.turns.length, 1);
+  assert.equal(session.turns[0].inputTokens, 9500, 'cached tokens subtracted when input includes cached');
   assert.equal(session.turns[0].cacheReadTokens, 14000);
+  assert.equal(session.turns[0].contextTokens, 23500);
   assert.equal(session.turns[0].thinkingTokens, 450);
+});
+
+test('parseClaudeCodeTranscript preserves hyphenated repo names from cwd', () => {
+  const sample = JSON.stringify({
+    type: 'assistant',
+    sessionId: 'cc-hyphen',
+    cwd: '/Users/alice/code/my-cool-saas',
+    timestamp: '2026-12-27T18:10:02Z',
+    message: {
+      id: 'msg_02XYZ',
+      model: 'claude-sonnet-4',
+      content: [{ type: 'text', text: 'Done' }],
+      usage: { input_tokens: 800, cache_read_input_tokens: 9000, output_tokens: 120 },
+    },
+  });
+  const session = parseClaudeCodeTranscript('/home/u/.claude/projects/-Users-alice-code-my-cool-saas/cc-hyphen.jsonl', sample);
+  assert.ok(session);
+  assert.equal(session.project, 'my-cool-saas');
+});
+
+test('new native parsers handle Cline, OpenCode, Aider, and Cursor transcripts', () => {
+  const clineJson = JSON.stringify([
+    { say: 'task', text: 'Add rate limiting', ts: 1766850000000 },
+    { say: 'api_req_started', ts: 1766850005000, text: JSON.stringify({ tokensIn: 4500, tokensOut: 620, cacheReads: 12000, model: 'claude-sonnet-4' }) },
+  ]);
+  const cline = parseClineTask('/storage/tasks/task-42/ui_messages.json', clineJson);
+  assert.ok(cline);
+  assert.equal(cline.provider, 'cline');
+  assert.equal(cline.turns[0].cacheReadTokens, 12000);
+
+  const ocJson = JSON.stringify({
+    id: 'm1',
+    role: 'assistant',
+    modelID: 'claude-sonnet-4',
+    summary: { title: 'Fix API retry' },
+    tokens: { input: 3200, output: 410, reasoning: 150, cache: { read: 18000, write: 500 } },
+  });
+  const oc = parseOpenCodeSession('/storage/message/sess-1.json', ocJson);
+  assert.ok(oc);
+  assert.equal(oc.provider, 'opencode');
+  assert.equal(oc.turns[0].cacheReadTokens, 18000);
+
+  const aiderMd = [
+    '# aider chat started at 2026-12-27 12:00:00',
+    'Main model: anthropic/claude-sonnet-4',
+    '#### Add CSV export',
+    '> Tokens: 12k sent, 8k cache hit, 1.2k received. Cost: $0.04 message',
+  ].join('\n');
+  const aider = parseAiderHistory('/repos/billing/.aider.chat.history.md', aiderMd);
+  assert.ok(aider);
+  assert.equal(aider.provider, 'aider');
+  assert.equal(aider.turns[0].inputTokens, 4000);
+  assert.equal(aider.turns[0].cacheReadTokens, 8000);
+
+  const cursorJsonl = JSON.stringify({
+    timestamp: '2026-12-27T18:00:00Z',
+    model: 'claude-sonnet-4',
+    prompt: 'Refactor hooks',
+    usage: { inputTokens: 5100, cacheReadTokens: 21000, outputTokens: 640 },
+  });
+  const cursor = parseCursorSession('/home/u/.cursor/sessions/cur-1.jsonl', cursorJsonl);
+  assert.ok(cursor);
+  assert.equal(cursor.provider, 'cursor');
+  assert.equal(cursor.turns[0].inputTokens, 5100);
+});
+
+test('renderCsvReport, handleMcpRequest, parseArgs --port 0, listenWithFallback, and mtime cache work cleanly', async () => {
+  const sessions = createDemoSessions();
+  const analysis = analyzeUsage(sessions);
+
+  // Per-provider diagnostics populated
+  assert.ok(analysis.diagnostics[0].byProvider && Object.keys(analysis.diagnostics[0].byProvider).length > 0);
+
+  // CSV export
+  const csv = renderCsvReport(analysis);
+  assert.ok(csv.startsWith('Provider,Project,PrimaryModel,'));
+  assert.equal(csv.trim().split('\n').length, sessions.length + 1);
+
+  // MCP JSON-RPC protocol
+  const initReply = handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }, getDefaultConfig());
+  assert.equal(initReply.result.serverInfo.name, 'tokenlens');
+  const toolsReply = handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, getDefaultConfig());
+  assert.equal(toolsReply.result.tools.length, 4);
+  const sumReply = handleMcpRequest({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'tokenlens_summary', arguments: { demo: true } } }, getDefaultConfig());
+  const sumJson = JSON.parse(sumReply.result.content[0].text);
+  assert.equal(sumJson.sessions, 5);
+  const checkReply = handleMcpRequest({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'tokenlens_check_session', arguments: { demo: true } } }, getDefaultConfig());
+  assert.ok(JSON.parse(checkReply.result.content[0].text).advice);
+
+  // CLI --port 0 honored
+  assert.equal(parseArgs(['node', 'tokenlens', 'ui', '--port', '0']).flags.port, 0);
+
+  // EADDRINUSE auto-port fallback
+  const s1 = createTokenLensServer({ config: getDefaultConfig(), demo: true });
+  const s2 = createTokenLensServer({ config: getDefaultConfig(), demo: true });
+  try {
+    const p1 = await listenWithFallback(s1, 0, '127.0.0.1');
+    const p2 = await listenWithFallback(s2, p1, '127.0.0.1');
+    assert.notEqual(p1, p2, 'second server should auto-increment past busy port');
+  } finally {
+    await new Promise((r) => s1.close(r));
+    await new Promise((r) => s2.close(r));
+  }
+
+  // mtime parse cache skips unchanged files cleanly
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokenlens-cache-'));
+  try {
+    const cursorFile = path.join(tmpDir, 's1.jsonl');
+    fs.writeFileSync(cursorFile, JSON.stringify({ model: 'gpt-5-mini', prompt: 'Hi', usage: { inputTokens: 1000, outputTokens: 100 } }));
+    const cfg = { providers: { cursor: { enabled: true, paths: [tmpDir] } }, customSources: [] };
+    clearParseCache();
+    const first = scanAllSessions(cfg, { providers: ['cursor'] });
+    const second = scanAllSessions(cfg, { providers: ['cursor'] });
+    assert.equal(first.sessions.length, 1);
+    assert.equal(second.sessions.length, 1);
+    assert.strictEqual(first.sessions[0], second.sessions[0], 'second scan returns cached session instance');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('parseCustomJsonlFile maps dot-path fields cleanly', () => {

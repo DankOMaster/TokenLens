@@ -3,6 +3,7 @@ const state = {
   initialSnapshot: null,
   activeTab: 'overview',
   providerFilter: 'all',
+  dateRangeDays: 'all',
   breakdownView: 'provider',
   selectedSessionId: null,
   safeView: false,
@@ -95,33 +96,101 @@ function showToast(msg) {
 function getFilteredAnalysis() {
   if (!state.payload) return null;
   const full = state.payload.analysis;
-  if (state.providerFilter === 'all') return full;
+  const hasProvider = state.providerFilter !== 'all';
+  const days = state.dateRangeDays !== 'all' ? Number(state.dateRangeDays) : null;
+  if (!hasProvider && !days) return full;
 
-  const sessions = full.sessions.filter((s) => s.provider === state.providerFilter);
-  const recentTurns = full.recentTurns.filter((t) => t.provider === state.providerFilter);
-  const providers = full.providers.filter((p) => p.id === state.providerFilter);
-  const models = full.models.filter((m) => m.provider === state.providerFilter);
-  const tools = full.tools.filter((t) => t.providers.includes(state.providerFilter));
+  const cutoffMs = days ? Date.now() - days * 86_400_000 : null;
+  const sessions = (full.sessions || []).filter((s) => {
+    if (hasProvider && s.provider !== state.providerFilter) return false;
+    if (cutoffMs && Date.parse(s.updatedAt || s.startedAt || '') < cutoffMs) return false;
+    return true;
+  });
+
+  const allowedSessionIds = new Set(sessions.map((s) => s.rawId || s.id));
+  const recentTurns = (full.recentTurns || []).filter((t) => {
+    if (hasProvider && t.provider !== state.providerFilter) return false;
+    if (cutoffMs && Date.parse(t.timestamp || '') < cutoffMs) return false;
+    return true;
+  });
 
   const totals = {
     sessions: sessions.length,
     turns: sessions.reduce((a, s) => a + s.turnCount, 0),
     inputTokens: sessions.reduce((a, s) => a + s.inputTokens, 0),
     cacheReadTokens: sessions.reduce((a, s) => a + s.cacheReadTokens, 0),
-    cacheWriteTokens: sessions.reduce((a, s) => a + s.cacheWriteTokens, 0),
+    cacheWriteTokens: sessions.reduce((a, s) => a + (s.cacheWriteTokens || 0), 0),
     outputTokens: sessions.reduce((a, s) => a + s.outputTokens, 0),
-    thinkingTokens: sessions.reduce((a, s) => a + s.thinkingTokens, 0),
+    thinkingTokens: sessions.reduce((a, s) => a + (s.thinkingTokens || 0), 0),
     totalTokens: sessions.reduce((a, s) => a + s.totalTokens, 0),
-    totalUsd: sessions.reduce((a, s) => a + s.usd, 0),
-    quotaUnits: sessions.reduce((a, s) => a + s.quotaUnits, 0),
-    peakContextTokens: Math.max(0, ...sessions.map((s) => s.peakContextTokens)),
+    totalUsd: Number(sessions.reduce((a, s) => a + s.usd, 0).toFixed(4)),
+    quotaUnits: Number(sessions.reduce((a, s) => a + s.quotaUnits, 0).toFixed(2)),
+    peakContextTokens: Math.max(0, ...sessions.map((s) => s.peakContextTokens || 0)),
     cacheHitRate: 0,
   };
   const promptAll = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
   totals.cacheHitRate = promptAll > 0 ? totals.cacheReadTokens / promptAll : 0;
 
-  // Scale efficiency metrics cleanly for the selected provider
-  const share = full.totals.totalTokens > 0 ? totals.totalTokens / full.totals.totalTokens : 0;
+  // Rebuild providers, models, and timeline strictly from filtered sessions
+  const pMap = new Map();
+  const mMap = new Map();
+  const hMap = new Map();
+  for (const s of sessions) {
+    const pCur = pMap.get(s.provider) || {
+      id: s.provider,
+      name: s.providerName || s.provider,
+      color: s.providerColor || '#38bdf8',
+      totalTokens: 0,
+      usd: 0,
+      sharePct: 0,
+    };
+    pCur.totalTokens += s.totalTokens;
+    pCur.usd = Number((pCur.usd + s.usd).toFixed(4));
+    pMap.set(s.provider, pCur);
+
+    for (const t of s.turns || []) {
+      const mKey = t.modelLabel || t.model || 'Unknown';
+      const mCur = mMap.get(mKey) || { id: t.model, label: mKey, provider: s.provider, totalTokens: 0, usd: 0 };
+      mCur.totalTokens += t.totalTokens;
+      mCur.usd = Number((mCur.usd + t.usd).toFixed(4));
+      mMap.set(mKey, mCur);
+
+      const d = new Date(Date.parse(t.timestamp) || Date.now());
+      d.setMinutes(0, 0, 0);
+      const hk = d.toISOString();
+      const hCur = hMap.get(hk) || { hour: hk, totalTokens: 0, usd: 0, turns: 0 };
+      hCur.totalTokens += t.totalTokens;
+      hCur.usd = Number((hCur.usd + t.usd).toFixed(4));
+      hCur.turns += 1;
+      hMap.set(hk, hCur);
+    }
+  }
+
+  const providers = [...pMap.values()]
+    .map((p) => ({ ...p, sharePct: totals.totalTokens > 0 ? Number(((p.totalTokens / totals.totalTokens) * 100).toFixed(2)) : 0 }))
+    .sort((a, b) => b.totalTokens - a.totalTokens);
+  const models = [...mMap.values()].sort((a, b) => b.usd - a.usd || b.totalTokens - a.totalTokens);
+  const timeline = [...hMap.values()].sort((a, b) => a.hour.localeCompare(b.hour));
+  const tools = (full.tools || []).filter((t) => !hasProvider || t.providers?.includes(state.providerFilter));
+
+  // Use exact per-provider diagnostic breakdown (never fake-scale diagnostics from other tools!)
+  const filteredDiagnostics = [];
+  for (const d of full.diagnostics || []) {
+    if (hasProvider) {
+      const pStats = d.byProvider?.[state.providerFilter];
+      if (!pStats || pStats.turns === 0) continue;
+      filteredDiagnostics.push({
+        ...d,
+        affectedTurns: pStats.turns,
+        estimatedTokensSaved: pStats.estimatedTokensSaved,
+        estimatedUsdSaved: pStats.estimatedUsdSaved,
+        estimatedQuotaSaved: pStats.estimatedQuotaSaved,
+      });
+    } else if (sessions.length > 0) {
+      filteredDiagnostics.push(d);
+    }
+  }
+
   const avgScore = sessions.length
     ? Math.round(sessions.reduce((a, s) => a + (s.efficiencyScore || 75), 0) / sessions.length)
     : 100;
@@ -136,15 +205,19 @@ function getFilteredAnalysis() {
     quotaExtensionMultiplier: estSavings.quotaMultiplier,
   };
 
-  // Re-normalize provider share to 100% when viewing a single provider
-  const normProviders = providers.map((p) => ({ ...p, sharePct: 100 }));
-  const filteredDiagnostics = (full.diagnostics || []).map((d) => ({
-    ...d,
-    estimatedTokensSaved: Math.round(d.estimatedTokensSaved * share),
-    estimatedUsdSaved: Number((d.estimatedUsdSaved * share).toFixed(4)),
-  })).filter((d) => d.estimatedTokensSaved > 0 || sessions.length === 0);
-
-  return { ...full, totals, efficiency, sessions, recentTurns, providers: normProviders, models, tools, diagnostics: filteredDiagnostics };
+  return {
+    ...full,
+    totals,
+    efficiency,
+    sessions,
+    recentTurns,
+    providers,
+    models,
+    tools,
+    timeline,
+    diagnostics: filteredDiagnostics,
+    _allowedCount: allowedSessionIds.size,
+  };
 }
 
 function renderAll() {
@@ -406,6 +479,34 @@ function renderBreakdown(analysis) {
               <span class="bar-num"><strong>${fmtTokens(m.totalTokens)}</strong> · ${fmtUsd(m.usd)}</span>
             </div>
             <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((m.totalTokens / maxV) * 100))}%;background:${safeColor(meta.color)}"></div></div>
+          </div>
+        `;
+      })
+      .join('');
+    return;
+  }
+
+  if (state.breakdownView === 'trend') {
+    const pts = (analysis.timeline || []).slice(-12);
+    if (!pts.length) {
+      container.innerHTML = '<p class="muted">No timeline buckets available for this filter.</p>';
+      return;
+    }
+    const maxTok = Math.max(1, ...pts.map((p) => p.totalTokens));
+    container.innerHTML = pts
+      .map((p) => {
+        const dt = new Date(p.hour);
+        const label = Number.isNaN(dt.getTime())
+          ? String(p.hour).slice(0, 16)
+          : dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const pct = Math.max(6, Math.round((p.totalTokens / maxTok) * 100));
+        return `
+          <div class="bar-row">
+            <div class="bar-row-top">
+              <span class="bar-label" style="font-family:var(--mono);font-size:0.78rem">${esc(label)}</span>
+              <span class="bar-num"><strong>${fmtTokens(p.totalTokens)}</strong> · ${fmtUsd(p.usd)} (${p.turns}t)</span>
+            </div>
+            <div class="track"><div class="fill" style="width:${pct}%;background:var(--sky)"></div></div>
           </div>
         `;
       })
@@ -829,16 +930,39 @@ function simulateTurnClientSide(preset) {
   if (mod) {
     mod.totalTokens += totalTokens;
     mod.usd = Number((mod.usd + p.usd).toFixed(4));
+  } else {
+    (analysis.models || []).push({ id: p.model, label: p.modelLabel, provider: p.provider, totalTokens, usd: p.usd });
   }
 
   const target = analysis.sessions.find((s) => s.project === p.project) || analysis.sessions[0];
   if (target) {
     target.turns.push(turn);
     target.turnCount += 1;
+    target.inputTokens += p.inputTokens;
+    target.cacheReadTokens += p.cacheReadTokens;
+    target.outputTokens += p.outputTokens;
     target.totalTokens += totalTokens;
     target.usd = Number((target.usd + p.usd).toFixed(4));
+    target.quotaUnits = Number(((target.quotaUnits || 0) + p.quotaUnits).toFixed(2));
     target.peakContextTokens = Math.max(target.peakContextTokens, contextTokens);
+    target.updatedAt = turn.timestamp;
+    const tIn = target.inputTokens + target.cacheReadTokens + (target.cacheWriteTokens || 0);
+    target.cacheHitRate = tIn > 0 ? target.cacheReadTokens / tIn : 0;
   }
+
+  // Append to hourly timeline bucket
+  const nowHour = new Date();
+  nowHour.setMinutes(0, 0, 0);
+  const hk = nowHour.toISOString();
+  const hBucket = (analysis.timeline || []).find((h) => h.hour === hk);
+  if (hBucket) {
+    hBucket.totalTokens += totalTokens;
+    hBucket.usd = Number((hBucket.usd + p.usd).toFixed(4));
+    hBucket.turns += 1;
+  } else if (Array.isArray(analysis.timeline)) {
+    analysis.timeline.push({ hour: hk, totalTokens, usd: p.usd, turns: 1 });
+  }
+
   renderAll();
   showToast(`Simulated ${preset} prompt turn`);
 }
@@ -861,7 +985,8 @@ function parseDroppedLog(filename, text) {
   let lastCodex = '';
   let codexModel = 'gpt-5-codex';
 
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+  // Try single JSON object/array first (Gemini CLI, Cline ui_messages.json, OpenCode, Cursor JSON)
+  if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     try {
       const obj = JSON.parse(trimmed);
       if (Array.isArray(obj.messages)) {
@@ -873,13 +998,51 @@ function parseDroppedLog(filename, text) {
           }
           const tok = msg.tokens || msg.usage;
           if (!tok) continue;
-          const inp = Number(tok.input || tok.inputTokens || 0);
+          const rawIn = Number(tok.input || tok.inputTokens || 0);
           const cached = Number(tok.cached || tok.cacheReadTokens || 0);
+          const inp = rawIn >= cached && cached > 0 ? rawIn - cached : rawIn;
           const out = Number(tok.output || tok.outputTokens || 0);
           if (inp + cached + out > 0) turns.push(makeClientTurn(provider, msg.model || 'gemini-2.5-pro', currentPrompt, inp, cached, out));
         }
+      } else if (Array.isArray(obj) && obj.some((x) => x?.say === 'api_req_started')) {
+        provider = 'cline';
+        for (const item of obj) {
+          if (item?.say === 'task' || item?.say === 'user_feedback') currentPrompt = scrubClientText(item.text).slice(0, 160);
+          if (item?.say === 'api_req_started' && typeof item.text === 'string') {
+            try {
+              const m = JSON.parse(item.text);
+              const inp = Number(m.tokensIn || m.inputTokens || 0);
+              const cached = Number(m.cacheReads || 0);
+              const out = Number(m.tokensOut || m.outputTokens || 0);
+              if (inp + cached + out > 0) turns.push(makeClientTurn(provider, m.model || 'claude-sonnet-4', currentPrompt, inp, cached, out));
+            } catch { /* ignore */ }
+          }
+        }
+      } else if (obj.tokens && (obj.modelID || obj.role === 'assistant')) {
+        provider = 'opencode';
+        const tok = obj.tokens;
+        const inp = Number(tok.input || 0);
+        const cached = Number(tok.cache?.read || 0);
+        const out = Number(tok.output || 0);
+        if (inp + cached + out > 0) turns.push(makeClientTurn(provider, obj.modelID || 'claude-sonnet-4', scrubClientText(obj.summary?.title || ''), inp, cached, out));
       }
     } catch { /* fall through */ }
+  }
+
+  // Try Aider markdown history (.aider.chat.history.md)
+  if (turns.length === 0 && /Tokens:\s*[\d.]+k?\s*sent/i.test(trimmed)) {
+    provider = 'aider';
+    const parseK = (s) => (String(s).toLowerCase().endsWith('k') ? Math.round(parseFloat(s) * 1000) : Math.round(parseFloat(s)) || 0);
+    for (const line of trimmed.split(/\r?\n/)) {
+      if (line.startsWith('#### ')) currentPrompt = scrubClientText(line.slice(5)).slice(0, 160);
+      const m = line.match(/Tokens:\s*([\d.]+k?)\s*sent(?:,\s*([\d.]+k?)\s*cache\s*(?:hit|read))?.*?([\d.]+k?)\s*received/i);
+      if (m) {
+        const sent = parseK(m[1]);
+        const cached = m[2] ? parseK(m[2]) : 0;
+        const out = parseK(m[3]);
+        turns.push(makeClientTurn(provider, 'claude-sonnet-4', currentPrompt, sent >= cached ? sent - cached : sent, cached, out));
+      }
+    }
   }
 
   if (turns.length === 0) {
@@ -1009,11 +1172,89 @@ async function handleImportedFiles(fileList) {
   const totalTokens = sessions.reduce((a, s) => a + s.totalTokens, 0);
   const inputTokens = sessions.reduce((a, s) => a + s.inputTokens, 0);
   const cacheReadTokens = sessions.reduce((a, s) => a + s.cacheReadTokens, 0);
+  const totalUsd = Number(sessions.reduce((a, s) => a + s.usd, 0).toFixed(4));
   const avgScore = Math.round(sessions.reduce((a, s) => a + s.efficiencyScore, 0) / sessions.length);
   const pct = Math.max(8, Math.min(68, 100 - avgScore));
+
+  // Rebuild models, timeline, diagnostics & fixArtifacts strictly from dropped files (zero stale demo bleed!)
+  const modelMap = new Map();
+  const hourMap = new Map();
+  const snowballTurns = [];
+  const coldTurns = [];
+  for (const t of allTurns) {
+    const mKey = t.modelLabel || t.model || 'Unknown';
+    const mc = modelMap.get(mKey) || { id: t.model, label: mKey, provider: t.provider, totalTokens: 0, usd: 0 };
+    mc.totalTokens += t.totalTokens;
+    mc.usd = Number((mc.usd + t.usd).toFixed(4));
+    modelMap.set(mKey, mc);
+
+    const d = new Date(Date.parse(t.timestamp) || Date.now());
+    d.setMinutes(0, 0, 0);
+    const hk = d.toISOString();
+    const hc = hourMap.get(hk) || { hour: hk, totalTokens: 0, usd: 0, turns: 0 };
+    hc.totalTokens += t.totalTokens;
+    hc.usd = Number((hc.usd + t.usd).toFixed(4));
+    hc.turns += 1;
+    hourMap.set(hk, hc);
+
+    if (t.warnings?.includes('snowball')) snowballTurns.push(t);
+    if (t.warnings?.includes('cold-cache')) coldTurns.push(t);
+  }
+
+  const importedDiagnostics = [];
+  if (snowballTurns.length > 0) {
+    const tokSave = Math.round(snowballTurns.reduce((a, t) => a + Math.max(0, t.contextTokens - 27_000) * 0.65, 0));
+    const usdSave = Number(snowballTurns.reduce((a, t) => a + t.usd * 0.45, 0).toFixed(4));
+    importedDiagnostics.push({
+      code: 'TL001',
+      title: 'Context Snowballing in Long Uncompacted Sessions',
+      severity: 'high',
+      category: 'Context Hygiene',
+      fix: 'Run /compact or start a fresh thread when context crosses 60k tokens.',
+      affectedTurns: snowballTurns.length,
+      estimatedTokensSaved: tokSave,
+      estimatedUsdSaved: usdSave,
+      byProvider: Object.fromEntries(
+        [...new Set(snowballTurns.map((t) => t.provider))].map((pid) => {
+          const sub = snowballTurns.filter((t) => t.provider === pid);
+          return [pid, { turns: sub.length, estimatedTokensSaved: Math.round(tokSave * (sub.length / snowballTurns.length)), estimatedUsdSaved: Number((usdSave * (sub.length / snowballTurns.length)).toFixed(4)), estimatedQuotaSaved: 0 }];
+        }),
+      ),
+    });
+  }
+  if (coldTurns.length > 0) {
+    const tokSave = Math.round(coldTurns.reduce((a, t) => a + t.inputTokens * 0.6, 0));
+    const usdSave = Number(coldTurns.reduce((a, t) => a + t.usd * 0.35, 0).toFixed(4));
+    importedDiagnostics.push({
+      code: 'TL002',
+      title: 'Cold Prompt Cache & Idle TTL Breaks',
+      severity: 'high',
+      category: 'Prompt Caching',
+      fix: 'Batch related edits in active <5-minute bursts to keep prompt cache warm.',
+      affectedTurns: coldTurns.length,
+      estimatedTokensSaved: tokSave,
+      estimatedUsdSaved: usdSave,
+      byProvider: Object.fromEntries(
+        [...new Set(coldTurns.map((t) => t.provider))].map((pid) => {
+          const sub = coldTurns.filter((t) => t.provider === pid);
+          return [pid, { turns: sub.length, estimatedTokensSaved: Math.round(tokSave * (sub.length / coldTurns.length)), estimatedUsdSaved: Number((usdSave * (sub.length / coldTurns.length)).toFixed(4)), estimatedQuotaSaved: 0 }];
+        }),
+      ),
+    });
+  }
+
   state.payload = {
     ...state.payload,
     mode: 'imported',
+    fixArtifacts: {
+      agentRulesMarkdown: [
+        '# TokenLens Guardrails (Generated from Your Local Log)',
+        snowballTurns.length ? '- **TL001:** Run `/compact` or open a new chat once context reaches ~60k tokens.' : '- Keep sessions scoped to one sub-task (<15 turns).',
+        coldTurns.length ? '- **TL002:** Batch related edits inside 5-minute bursts to keep prompt cache hits high.' : '- Avoid editing root instruction files mid-session.',
+        '- Slice large file reads with explicit line ranges and cap noisy command output.',
+      ].join('\n') + '\n',
+      ignoreFileText: 'node_modules/\ndist/\nbuild/\ncoverage/\npackage-lock.json\n*.log\n',
+    },
     analysis: {
       ...state.payload.analysis,
       totals: {
@@ -1025,7 +1266,7 @@ async function handleImportedFiles(fileList) {
         outputTokens: sessions.reduce((a, s) => a + s.outputTokens, 0),
         thinkingTokens: 0,
         totalTokens,
-        totalUsd: Number(sessions.reduce((a, s) => a + s.usd, 0).toFixed(4)),
+        totalUsd,
         quotaUnits: Number(sessions.reduce((a, s) => a + s.quotaUnits, 0).toFixed(2)),
         peakContextTokens: Math.max(...sessions.map((s) => s.peakContextTokens)),
         cacheHitRate: inputTokens + cacheReadTokens > 0 ? cacheReadTokens / (inputTokens + cacheReadTokens) : 0,
@@ -1034,16 +1275,20 @@ async function handleImportedFiles(fileList) {
         score: avgScore,
         grade: avgScore >= 90 ? 'A' : avgScore >= 80 ? 'B' : avgScore >= 68 ? 'C' : avgScore >= 54 ? 'D' : 'F',
         potentialTokensSaved: Math.round(totalTokens * (pct / 100)),
-        potentialUsdSaved: Number((sessions.reduce((a, s) => a + s.usd, 0) * (pct / 100)).toFixed(4)),
+        potentialUsdSaved: Number((totalUsd * (pct / 100)).toFixed(4)),
         potentialSavingsPct: pct,
         quotaExtensionMultiplier: Number((100 / Math.max(25, 100 - pct)).toFixed(2)),
       },
       sessions,
-      recentTurns: allTurns.reverse(),
+      recentTurns: [...allTurns].reverse(),
+      models: [...modelMap.values()].sort((a, b) => b.usd - a.usd || b.totalTokens - a.totalTokens),
+      tools: [],
+      timeline: [...hourMap.values()].sort((a, b) => a.hour.localeCompare(b.hour)),
+      diagnostics: importedDiagnostics,
       providers: [...new Set(sessions.map((s) => s.provider))].map((pid) => {
         const sub = sessions.filter((s) => s.provider === pid);
         const pt = sub.reduce((a, s) => a + s.totalTokens, 0);
-        return { id: pid, name: sub[0].providerName, color: sub[0].providerColor, totalTokens: pt, usd: sub.reduce((a, s) => a + s.usd, 0), sharePct: (pt / Math.max(1, totalTokens)) * 100 };
+        return { id: pid, name: sub[0].providerName, color: sub[0].providerColor, totalTokens: pt, usd: Number(sub.reduce((a, s) => a + s.usd, 0).toFixed(4)), sharePct: (pt / Math.max(1, totalTokens)) * 100 };
       }),
     },
   };
@@ -1091,6 +1336,28 @@ function bindEvents() {
     state.providerFilter = e.target.value;
     state.selectedSessionId = null;
     renderAll();
+  });
+
+  $('dateRangeSelect').addEventListener('change', (e) => {
+    state.dateRangeDays = e.target.value;
+    state.selectedSessionId = null;
+    renderAll();
+  });
+
+  $('btnExportCsv').addEventListener('click', () => {
+    const a = getFilteredAnalysis();
+    const headers = ['Provider', 'Project', 'Model', 'Turns', 'PeakContext', 'TotalTokens', 'EstUsd', 'Grade'];
+    const escCsv = (v) => (/[",\r\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
+    const lines = [headers.join(',')];
+    (a.sessions || []).forEach((s, i) => {
+      lines.push([s.providerName, safeProject(s.project, i), s.primaryModel, s.turnCount, s.peakContextTokens, s.totalTokens, s.usd, s.grade].map(escCsv).join(','));
+    });
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'tokenlens-usage.csv';
+    link.click();
+    showToast('Downloaded tokenlens-usage.csv');
   });
 
   $('snowballSessionSelect').addEventListener('change', (e) => {

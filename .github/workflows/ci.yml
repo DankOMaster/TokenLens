@@ -21,10 +21,12 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Run test suite
         run: npm test
-      - name: Smoke-test CLI commands & redacted HTML export
+      - name: Smoke-test CLI commands & redacted HTML/CSV exports
         run: |
           node bin/tokenlens.js summary --demo
           node bin/tokenlens.js audit --demo --json
           node bin/tokenlens.js fix --demo
           node bin/tokenlens.js top --demo
+          node bin/tokenlens.js watch --demo --alert-context 60k
+          node bin/tokenlens.js export --demo --format csv --out tokenlens-usage.csv
           node bin/tokenlens.js export --demo --redact --out tokenlens-report.html

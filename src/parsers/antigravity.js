@@ -18,7 +18,7 @@ export function extractTruncatedBytes(content) {
   return bytes;
 }
 
-function summarizeToolTarget(name, args) {
+function summarizeToolTarget(args) {
   if (!args || typeof args !== 'object') return '';
   const candidate =
     args.Path ||
@@ -43,8 +43,6 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
   const convId = inferConversationId(filePath);
   const turns = [];
   let currentPrompt = '';
-  let pendingTools = [];
-  let pendingToolBytes = 0;
 
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -63,10 +61,8 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
 
     if (row.type === 'GENERIC' && row.source === 'MODEL') {
       const bytes = extractTruncatedBytes(row.content);
-      pendingToolBytes += bytes;
       if (turns.length > 0) {
-        const prev = turns[turns.length - 1];
-        prev.toolOutputBytes += bytes;
+        turns[turns.length - 1].toolOutputBytes += bytes;
       }
       continue;
     }
@@ -91,7 +87,7 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
       const toolCalls = Array.isArray(row.tool_calls)
         ? row.tool_calls.map((tc) => ({
             name: String(tc.name || 'tool'),
-            target: summarizeToolTarget(tc.name, tc.args),
+            target: summarizeToolTarget(tc.args),
           }))
         : [];
 
@@ -112,12 +108,8 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
         contextTokens,
         toolCalls,
         toolOutputBytes: 0,
-        precedingToolBytes: pendingToolBytes,
         isUserTurn: turns.length === 0 || turns[turns.length - 1].prompt !== currentPrompt,
       });
-
-      pendingTools = toolCalls;
-      pendingToolBytes = 0;
     }
   }
 
@@ -152,8 +144,14 @@ function inferProjectFromTurns(turns) {
   for (const turn of turns) {
     for (const tc of turn.toolCalls || []) {
       const target = tc.target || '';
-      const match = target.match(/[\\/](?:Github projects|projects|workspace|repos|src)[\\/]([^\\/]+)/i);
-      if (match && match[1]) return match[1];
+      const folderMatch = target.match(
+        /[\\/](?:projects|workspace|workspaces|repos|code|dev|work|git|Desktop|Documents|myProjects)[\\/]([^\\/]+)/i,
+      );
+      if (folderMatch && folderMatch[1] && !/^(src|dist|node_modules|\.git)$/i.test(folderMatch[1])) {
+        return folderMatch[1];
+      }
+      const srcParent = target.match(/[\\/]([^\\/]+)[\\/](?:src|app|packages|lib)[\\/]/i);
+      if (srcParent && srcParent[1]) return srcParent[1];
     }
   }
   return '';

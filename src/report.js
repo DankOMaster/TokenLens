@@ -110,6 +110,58 @@ export function renderMarkdownSummary(analysis) {
 }
 
 /**
+ * Render an RFC-4180 CSV export of all tracked sessions (safe for Excel / Google Sheets).
+ */
+export function renderCsvReport(analysis) {
+  const headers = [
+    'Provider',
+    'Project',
+    'PrimaryModel',
+    'Turns',
+    'InputTokens',
+    'CacheReadTokens',
+    'OutputTokens',
+    'TotalTokens',
+    'PeakContextTokens',
+    'CacheHitPct',
+    'EstimatedUsd',
+    'QuotaUnits',
+    'EfficiencyScore',
+    'Grade',
+    'UpdatedAt',
+  ];
+  const csvEsc = (val) => {
+    const s = String(val ?? '');
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [headers.join(',')];
+  for (const s of analysis.sessions || []) {
+    rows.push(
+      [
+        s.providerName || s.provider,
+        s.project,
+        s.primaryModel,
+        s.turnCount,
+        s.inputTokens,
+        s.cacheReadTokens,
+        s.outputTokens,
+        s.totalTokens,
+        s.peakContextTokens,
+        Math.round((s.cacheHitRate || 0) * 100),
+        s.usd,
+        s.quotaUnits,
+        s.efficiencyScore,
+        s.grade,
+        s.updatedAt,
+      ]
+        .map(csvEsc)
+        .join(','),
+    );
+  }
+  return rows.join('\n') + '\n';
+}
+
+/**
  * Generate a self-contained static HTML dashboard snapshot with embedded data.
  */
 export function buildStaticHtmlReport(payload) {
