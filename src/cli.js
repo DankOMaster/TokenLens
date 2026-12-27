@@ -58,6 +58,7 @@ export function parseArgs(argv) {
 }
 
 function openBrowserUrl(url) {
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(url)) return;
   try {
     if (process.platform === 'win32') {
       spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();

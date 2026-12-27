@@ -120,9 +120,23 @@ export function createTokenLensServer(options = {}) {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     const pathname = reqUrl.pathname;
 
-    // Security headers for local dashboard
+    // Strict security headers for local dashboard
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'",
+    );
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+    // Block cross-origin POSTs from external websites (localhost CSRF protection)
+    if (req.method === 'POST') {
+      const origin = req.headers.origin;
+      if (origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin)) {
+        return sendJson(res, 403, { error: 'Forbidden cross-origin request' });
+      }
+    }
 
     if (pathname === '/api/health') {
       return sendJson(res, 200, { ok: true, mode, clients: sseClients.size });
@@ -197,10 +211,11 @@ export function createTokenLensServer(options = {}) {
       return sendJson(res, 200, { simulation });
     }
 
-    // Serve static UI assets strictly from UI_DIR
+    // Serve static UI assets strictly from UI_DIR (airtight path-boundary check)
     const safeRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
     const filePath = path.resolve(UI_DIR, safeRel);
-    if (!filePath.startsWith(UI_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    const isInsideUi = filePath === UI_DIR || filePath.startsWith(UI_DIR + path.sep);
+    if (!isInsideUi || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
       return;

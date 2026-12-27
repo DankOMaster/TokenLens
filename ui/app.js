@@ -70,6 +70,10 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
+function safeColor(color) {
+  return /^#[0-9a-fA-F]{3,8}$/.test(String(color || '')) ? color : '#38bdf8';
+}
+
 function safeProject(name, idx = 0) {
   if (!state.safeView) return name || 'workspace';
   return `project-${String.fromCharCode(65 + (idx % 26))}`;
@@ -379,10 +383,10 @@ function renderBreakdown(analysis) {
       .map((p) => `
         <div class="bar-row">
           <div class="bar-row-top">
-            <span class="bar-label"><i class="dot" style="background:${p.color}"></i>${esc(p.name)}</span>
+            <span class="bar-label"><i class="dot" style="background:${safeColor(p.color)}"></i>${esc(p.name)}</span>
             <span class="bar-num"><strong>${Math.round(p.sharePct)}%</strong> · ${fmtTokens(p.totalTokens)} · ${fmtUsd(p.usd)}</span>
           </div>
-          <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((p.totalTokens / maxV) * 100))}%;background:${p.color}"></div></div>
+          <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((p.totalTokens / maxV) * 100))}%;background:${safeColor(p.color)}"></div></div>
         </div>
       `)
       .join('');
@@ -398,10 +402,10 @@ function renderBreakdown(analysis) {
         return `
           <div class="bar-row">
             <div class="bar-row-top">
-              <span class="bar-label"><i class="dot" style="background:${meta.color}"></i>${esc(m.label)}</span>
+              <span class="bar-label"><i class="dot" style="background:${safeColor(meta.color)}"></i>${esc(m.label)}</span>
               <span class="bar-num"><strong>${fmtTokens(m.totalTokens)}</strong> · ${fmtUsd(m.usd)}</span>
             </div>
-            <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((m.totalTokens / maxV) * 100))}%;background:${meta.color}"></div></div>
+            <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((m.totalTokens / maxV) * 100))}%;background:${safeColor(meta.color)}"></div></div>
           </div>
         `;
       })
@@ -451,7 +455,7 @@ function renderPromptList(turns) {
           <div style="min-width:0">
             <div class="prompt-title">${esc(safePrompt(t.prompt, idx))}</div>
             <div class="prompt-sub">
-              <span style="display:inline-flex;align-items:center;gap:5px"><i class="dot" style="background:${meta.color}"></i>${esc(meta.shortName || meta.name)}</span>
+              <span style="display:inline-flex;align-items:center;gap:5px"><i class="dot" style="background:${safeColor(meta.color)}"></i>${esc(meta.shortName || meta.name)}</span>
               <span>${esc(t.modelLabel)}</span>
               <span>${Math.round((t.cacheHitRate || 0) * 100)}% cached</span>
               ${warnInfo ? `<span class="tag ${warnInfo.cls}">${esc(warnInfo.text)}</span>` : '<span class="tag good">Efficient</span>'}
@@ -643,7 +647,7 @@ function renderSessionsTable(analysis) {
   $('sessionsTableBody').innerHTML = rows
     .map((s, i) => `
       <tr data-session-id="${esc(s.id)}">
-        <td><span class="bar-label"><i class="dot" style="background:${s.providerColor}"></i>${esc(s.providerName)}</span></td>
+        <td><span class="bar-label"><i class="dot" style="background:${safeColor(s.providerColor)}"></i>${esc(s.providerName)}</span></td>
         <td><strong>${esc(safeProject(s.project, i))}</strong></td>
         <td>${esc(s.primaryModel)}</td>
         <td class="num">${s.turnCount}</td>

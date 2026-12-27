@@ -298,9 +298,23 @@ test('HTTP server serves snapshot, health, and live simulation endpoints', async
   try {
     const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
     assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+    assert.ok(healthRes.headers.get('content-security-policy')?.includes("default-src 'self'"));
     const health = await healthRes.json();
     assert.equal(health.ok, true);
     assert.equal(health.mode, 'demo');
+
+    // Cross-origin POST must be rejected (localhost CSRF protection)
+    const csrfRes = await fetch(`http://127.0.0.1:${port}/api/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ mode: 'live' }),
+    });
+    assert.equal(csrfRes.status, 403);
+
+    // Path traversal outside ui/ must be rejected
+    const travRes = await fetch(`http://127.0.0.1:${port}/..%2Fpackage.json`);
+    assert.equal(travRes.status, 404);
 
     const snapRes = await fetch(`http://127.0.0.1:${port}/api/snapshot`);
     assert.equal(snapRes.status, 200);
