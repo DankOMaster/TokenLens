@@ -1,0 +1,63 @@
+{
+  "name": "@dankomaster/tokenlens",
+  "version": "1.0.0",
+  "description": "Local-first AI token usage visualizer, live prompt burn monitor, and cost/quota reduction advisor for Google Antigravity, Gemini CLI, Claude Code, and OpenAI Codex.",
+  "keywords": [
+    "antigravity",
+    "gemini",
+    "gemini-cli",
+    "claude-code",
+    "codex",
+    "token-usage",
+    "llm-cost",
+    "prompt-cache",
+    "ai-coding",
+    "developer-tools",
+    "dashboard",
+    "cli",
+    "observability"
+  ],
+  "homepage": "https://github.com/DankOMaster/TokenLens#readme",
+  "bugs": {
+    "url": "https://github.com/DankOMaster/TokenLens/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DankOMaster/TokenLens.git"
+  },
+  "license": "MIT",
+  "author": "DankOMaster",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "tokenlens": "bin/tokenlens.js"
+  },
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": [
+    "bin",
+    "src",
+    "ui",
+    "types",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/tokenlens.js ui",
+    "demo": "node bin/tokenlens.js ui --demo",
+    "top": "node bin/tokenlens.js top",
+    "summary": "node bin/tokenlens.js summary",
+    "audit": "node bin/tokenlens.js audit",
+    "fix": "node bin/tokenlens.js fix",
+    "build:pages": "node bin/tokenlens.js export --demo --out docs/index.html",
+    "test": "node --test test/*.test.js"
+  }
+}

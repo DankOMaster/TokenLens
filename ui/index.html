@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>TokenLens — See Where Your AI Quota Goes</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="drop-overlay hidden" id="dropOverlay" aria-hidden="true">
+    <div class="drop-overlay-box">
+      <div class="drop-icon">↑</div>
+      <h2>Drop a Local AI Transcript</h2>
+      <p>Antigravity, Gemini CLI, Claude Code, or Codex (<code>.jsonl</code> / <code>.json</code>).<br/>Parsed strictly inside your browser — nothing is uploaded or shared.</p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Minimalist Single-Row Top Navigation -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+            <circle cx="14.5" cy="14.5" r="8" stroke="currentColor" stroke-width="2.2"/>
+            <path d="M11 16.5 L13.8 13 L16.2 15 L19 11.2" stroke="#34d399" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M20.5 20.5 L26 26" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <span class="brand-title">TokenLens</span>
+        <button type="button" class="mode-badge" id="btnModeBadge" title="Click to toggle between Demo data and Live local logs">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="liveStatusText">Demo</span>
+        </button>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Main navigation">
+        <button type="button" role="tab" class="tab active" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+          Overview
+        </button>
+        <button type="button" role="tab" class="tab" id="tab-savings" aria-selected="false" aria-controls="panel-savings" data-tab="savings">
+          Save Quota
+          <span class="tab-count" id="badgeFindings">0</span>
+        </button>
+        <button type="button" role="tab" class="tab" id="tab-lab" aria-selected="false" aria-controls="panel-lab" data-tab="lab">
+          Prompt Lab
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <label class="sr-only" for="providerSelect">Filter by AI tool</label>
+        <select id="providerSelect" class="select-subtle" aria-label="Filter by AI tool">
+          <option value="all">All AI Tools</option>
+          <option value="antigravity">Antigravity</option>
+          <option value="gemini-cli">Gemini CLI</option>
+          <option value="claude-code">Claude Code</option>
+          <option value="codex">OpenAI Codex</option>
+        </select>
+
+        <button type="button" class="btn-subtle" id="btnSafeView" aria-pressed="false" title="Hide prompt text and project names for safe screenshots or screen-sharing">
+          Safe View
+        </button>
+
+        <button type="button" class="btn-icon" id="btnThemeToggle" aria-label="Toggle light or dark theme" title="Switch theme">
+          <span id="themeIcon">☀</span>
+        </button>
+      </div>
+    </header>
+
+    <input type="file" id="fileDropInput" accept=".jsonl,.json" multiple class="sr-only" />
+
+    <main class="main-content">
+      <!-- TAB 1: OVERVIEW -->
+      <section class="tab-panel active" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <!-- Calm Hero Verdict -->
+        <section class="hero-card" id="heroVerdict" aria-label="Usage summary"></section>
+
+        <!-- 3 Clean Hero Metrics -->
+        <section class="kpi-grid" id="kpiGrid" aria-label="Key metrics"></section>
+
+        <!-- 2 Focused Visual Charts -->
+        <div class="grid-charts">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Why Context Snowballs</h2>
+                <p class="muted">Every turn re-sends earlier chat history past the compact line</p>
+              </div>
+              <select id="snowballSessionSelect" class="select-subtle" aria-label="Select session"></select>
+            </div>
+            <div class="chart-stage" id="snowballChart"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Where Usage Goes</h2>
+                <p class="muted">Share of tokens &amp; estimated cost</p>
+              </div>
+              <div class="mini-switch" role="group" aria-label="Breakdown dimension">
+                <button type="button" class="mini-btn active" data-breakdown="provider">Tools</button>
+                <button type="button" class="mini-btn" data-breakdown="model">Models</button>
+                <button type="button" class="mini-btn" data-breakdown="tool">Bloat</button>
+              </div>
+            </div>
+            <div class="breakdown-list" id="breakdownList"></div>
+          </article>
+        </div>
+
+        <!-- Clean Recent Prompts List -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Prompts Eating Usage</h2>
+              <p class="muted">Click any prompt to see its exact token breakdown and how to shrink it</p>
+            </div>
+            <div class="head-actions">
+              <div class="legend-inline">
+                <span><i class="dot" style="background:var(--orange)"></i>Fresh</span>
+                <span><i class="dot" style="background:var(--sky)"></i>Cached</span>
+                <span><i class="dot" style="background:var(--rose)"></i>Output</span>
+              </div>
+              <button type="button" class="btn-subtle" id="btnSimulateOne">+ Simulate Prompt</button>
+            </div>
+          </div>
+          <div class="prompt-list" id="overviewWaterfall"></div>
+        </article>
+      </section>
+
+      <!-- TAB 2: SAVE QUOTA -->
+      <section class="tab-panel" id="panel-savings" role="tabpanel" aria-labelledby="tab-savings" hidden>
+        <article class="card savings-hero">
+          <div class="card-head">
+            <div>
+              <h2>Estimate Your Quota Savings</h2>
+              <p class="muted">Adjust 3 simple habits to see how much longer your 5-hour quota lasts</p>
+            </div>
+            <button type="button" class="btn-subtle" id="btnShareCard">Share Safe Card (PNG)</button>
+          </div>
+
+          <div class="whatif-grid">
+            <div class="controls-stack">
+              <div class="slider-group">
+                <div class="slider-label">
+                  <label for="sliderCompact">Run <code>/compact</code> when context reaches</label>
+                  <strong id="valCompact">55k tokens</strong>
+                </div>
+                <input type="range" id="sliderCompact" min="25000" max="110000" step="5000" value="55000" />
+              </div>
+
+              <label class="check-row">
+                <input type="checkbox" id="chkRouteSimple" checked />
+                <span>Use fast models (Hydrogen, Flash, Haiku, Mini) for simple turns</span>
+              </label>
+
+              <label class="check-row">
+                <input type="checkbox" id="chkTrimTools" checked />
+                <span>Slice large file reads and cap noisy terminal logs</span>
+              </label>
+            </div>
+
+            <div class="before-after" id="whatIfResults"></div>
+          </div>
+        </article>
+
+        <section class="stack-section">
+          <div class="section-head">
+            <h2>Top Ways to Cut Usage</h2>
+            <p class="muted">Ranked by biggest impact on your quota</p>
+          </div>
+          <div class="fixes-list" id="diagnosticsGrid"></div>
+        </section>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Copy-Ready Guardrails</h2>
+              <p class="muted">Drop into your repo or run <code>node bin/tokenlens.js fix --write</code></p>
+            </div>
+            <div class="head-actions">
+              <div class="mini-switch" role="group" aria-label="Rule format">
+                <button type="button" class="mini-btn active" id="btnFixRulesTab">AGENTS.md</button>
+                <button type="button" class="mini-btn" id="btnFixIgnoreTab">.geminiignore</button>
+              </div>
+              <button type="button" class="btn-primary-sm" id="btnCopyFix">Copy</button>
+              <button type="button" class="btn-subtle" id="btnDownloadFix">Download</button>
+            </div>
+          </div>
+          <pre class="code-box"><code id="autoFixCode"></code></pre>
+        </article>
+      </section>
+
+      <!-- TAB 3: PROMPT LAB & PRIVATE LOGS -->
+      <section class="tab-panel" id="panel-lab" role="tabpanel" aria-labelledby="tab-lab" hidden>
+        <div class="grid-even">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Check Prompt Cost Before Sending</h2>
+                <p class="muted">See how model choice and chat length change burn</p>
+              </div>
+            </div>
+
+            <div class="preset-row">
+              <button type="button" class="chip-btn" data-lab-preset="git">Git Check</button>
+              <button type="button" class="chip-btn" data-lab-preset="bug">Debug Test</button>
+              <button type="button" class="chip-btn" data-lab-preset="refactor">Refactor</button>
+            </div>
+
+            <label class="slider-group" style="margin-top:14px">
+              <span class="slider-label"><span>Prompt</span><strong id="labPromptTokens">0 tok</strong></span>
+              <textarea id="labPromptInput" class="lab-input" rows="3" placeholder="Type or paste a prompt..."></textarea>
+            </label>
+
+            <div class="controls-stack" style="margin-top:16px">
+              <div class="slider-group">
+                <div class="slider-label">
+                  <label for="labContextSlider">Current chat length</label>
+                  <strong id="labContextVal">80k tokens</strong>
+                </div>
+                <input type="range" id="labContextSlider" min="5000" max="180000" step="5000" value="80000" />
+              </div>
+
+              <label class="check-row">
+                <input type="checkbox" id="labCacheWarm" checked />
+                <span>Prompt cache is warm (within 5 minutes)</span>
+              </label>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Model Comparison</h2>
+                <p class="muted">Estimated cost &amp; relative quota weight per turn</p>
+              </div>
+            </div>
+            <div id="labVerdict" class="verdict-pill"></div>
+            <div id="labComparisonList" class="breakdown-list" style="margin-top:14px"></div>
+          </article>
+        </div>
+
+        <!-- Private In-Browser Log Drop Zone -->
+        <article class="card drop-card">
+          <div>
+            <h2>Analyze Your Own Logs Privately</h2>
+            <p class="muted">Drop any Antigravity, Gemini CLI, Claude Code, or Codex log file (<code>.jsonl</code> / <code>.json</code>). Everything stays 100% on your device — zero uploads, zero tracking.</p>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn-primary-sm" id="btnImportFile">Choose Local Log File</button>
+            <button type="button" class="btn-subtle" id="btnResetDemo">Reset Demo</button>
+          </div>
+        </article>
+
+        <!-- Collapsible Sessions & Local Paths (keeps main view calm!) -->
+        <details class="card details-card">
+          <summary class="details-summary">
+            <span>All Tracked Sessions &amp; Custom Setup</span>
+            <span class="muted" id="sessionCountSummary">0 sessions</span>
+          </summary>
+          <div class="details-body">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Tool</th>
+                    <th scope="col">Project</th>
+                    <th scope="col">Model</th>
+                    <th scope="col" class="num">Turns</th>
+                    <th scope="col" class="num">Peak Ctx</th>
+                    <th scope="col" class="num">Tokens</th>
+                    <th scope="col" class="num">Est. Cost</th>
+                    <th scope="col" class="num">Grade</th>
+                  </tr>
+                </thead>
+                <tbody id="sessionsTableBody"></tbody>
+              </table>
+            </div>
+            <div class="privacy-footnote">
+              <strong>Privacy Guarantee:</strong> Paths are automatically shortened to <code>~/...</code> and secrets/emails are redacted. Run <code>node bin/tokenlens.js init</code> to customize paths or custom JSONL formats.
+            </div>
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <!-- Clean Turn Inspector Modal -->
+  <dialog id="turnDialog" class="modal" aria-labelledby="dialogTitle">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <div>
+          <span class="modal-kicker" id="dialogKicker"></span>
+          <h2 id="dialogTitle">Prompt Breakdown</h2>
+        </div>
+        <button type="button" class="btn-icon" id="btnCloseDialog" aria-label="Close">✕</button>
+      </div>
+      <div id="dialogBody" class="modal-body"></div>
+    </div>
+  </dialog>
+
+  <!-- Privacy-Safe PNG Share Card Modal -->
+  <dialog id="shareDialog" class="modal modal-wide" aria-labelledby="shareDialogTitle">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <div>
+          <span class="modal-kicker">PRIVACY-SAFE · ZERO PROMPTS OR FILE PATHS INCLUDED</span>
+          <h2 id="shareDialogTitle">Share Your Efficiency Card</h2>
+        </div>
+        <button type="button" class="btn-icon" id="btnCloseShare" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <canvas id="shareCardCanvas" width="1200" height="630" class="share-canvas"></canvas>
+        <div class="head-actions" style="justify-content:flex-end">
+          <button type="button" class="btn-subtle" id="btnCopyMdBadge">Copy Summary</button>
+          <button type="button" class="btn-primary-sm" id="btnDownloadPng">Download PNG</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

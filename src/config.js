@@ -1,0 +1,183 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export const PROVIDER_META = {
+  antigravity: {
+    id: 'antigravity',
+    name: 'Antigravity',
+    shortName: 'AGY',
+    color: '#38bdf8',
+    accent: '#0ea5e9',
+    description: 'Google Antigravity App, IDE & CLI transcripts',
+  },
+  'gemini-cli': {
+    id: 'gemini-cli',
+    name: 'Gemini CLI',
+    shortName: 'Gemini',
+    color: '#818cf8',
+    accent: '#6366f1',
+    description: 'Gemini CLI local chat session logs',
+  },
+  'claude-code': {
+    id: 'claude-code',
+    name: 'Claude Code',
+    shortName: 'Claude',
+    color: '#fb923c',
+    accent: '#f97316',
+    description: 'Anthropic Claude Code JSONL transcripts',
+  },
+  codex: {
+    id: 'codex',
+    name: 'OpenAI Codex',
+    shortName: 'Codex',
+    color: '#34d399',
+    accent: '#10b981',
+    description: 'OpenAI Codex CLI session rollouts',
+  },
+  custom: {
+    id: 'custom',
+    name: 'Custom Log',
+    shortName: 'Custom',
+    color: '#c084fc',
+    accent: '#a855f7',
+    description: 'User-configured custom JSONL log source',
+  },
+};
+
+export function expandHome(filePath) {
+  if (!filePath) return filePath;
+  if (filePath === '~') return os.homedir();
+  if (filePath.startsWith('~/') || filePath.startsWith('~\\')) {
+    return path.join(os.homedir(), filePath.slice(2));
+  }
+  return filePath;
+}
+
+export function getDefaultConfig() {
+  const home = os.homedir();
+  return {
+    providers: {
+      antigravity: {
+        enabled: true,
+        paths: [path.join(home, '.gemini', 'antigravity', 'brain')],
+      },
+      'gemini-cli': {
+        enabled: true,
+        paths: [path.join(home, '.gemini', 'tmp')],
+      },
+      'claude-code': {
+        enabled: true,
+        paths: [path.join(home, '.claude', 'projects')],
+      },
+      codex: {
+        enabled: true,
+        paths: [
+          path.join(home, '.codex', 'sessions'),
+          path.join(home, '.codex', 'archived_sessions'),
+        ],
+      },
+    },
+    customSources: [],
+    pricingOverrides: {},
+    thresholds: {
+      compactContextTokens: 60_000,
+      lowCacheHitRate: 0.45,
+      toolOutputBloatBytes: 8_192,
+      idleCacheBreakSeconds: 300,
+      highThinkingRatio: 0.6,
+    },
+  };
+}
+
+export function loadConfig(cwd = process.cwd(), explicitPath = null) {
+  const defaults = getDefaultConfig();
+  const configPath = explicitPath
+    ? path.resolve(explicitPath)
+    : path.join(cwd, 'tokenlens.config.json');
+
+  if (!fs.existsSync(configPath)) {
+    return { config: defaults, configPath: null };
+  }
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const mergedProviders = { ...defaults.providers };
+    if (raw.providers && typeof raw.providers === 'object') {
+      for (const [id, spec] of Object.entries(raw.providers)) {
+        const base = mergedProviders[id] || { enabled: true, paths: [] };
+        mergedProviders[id] = {
+          enabled: spec.enabled ?? base.enabled,
+          paths: Array.isArray(spec.paths) ? spec.paths.map(expandHome) : base.paths,
+        };
+      }
+    }
+    return {
+      configPath,
+      config: {
+        providers: mergedProviders,
+        customSources: Array.isArray(raw.customSources)
+          ? raw.customSources.map((src) => ({
+              ...src,
+              paths: Array.isArray(src.paths) ? src.paths.map(expandHome) : [],
+            }))
+          : [],
+        pricingOverrides: raw.pricingOverrides || {},
+        thresholds: { ...defaults.thresholds, ...(raw.thresholds || {}) },
+      },
+    };
+  } catch {
+    return { config: defaults, configPath: null };
+  }
+}
+
+export function createSampleConfigText() {
+  return JSON.stringify(
+    {
+      providers: {
+        antigravity: {
+          enabled: true,
+          paths: ['~/.gemini/antigravity/brain'],
+        },
+        'gemini-cli': {
+          enabled: true,
+          paths: ['~/.gemini/tmp'],
+        },
+        'claude-code': {
+          enabled: true,
+          paths: ['~/.claude/projects'],
+        },
+        codex: {
+          enabled: true,
+          paths: ['~/.codex/sessions', '~/.codex/archived_sessions'],
+        },
+      },
+      customSources: [
+        {
+          id: 'my-agent',
+          name: 'My Custom Agent',
+          paths: ['./logs/agent-sessions'],
+          format: 'jsonl',
+          fields: {
+            timestamp: 'timestamp',
+            model: 'model',
+            inputTokens: 'usage.input_tokens',
+            cacheReadTokens: 'usage.cache_read_tokens',
+            outputTokens: 'usage.output_tokens',
+            prompt: 'prompt',
+          },
+        },
+      ],
+      thresholds: {
+        compactContextTokens: 60000,
+        lowCacheHitRate: 0.45,
+        toolOutputBloatBytes: 8192,
+        idleCacheBreakSeconds: 300,
+        highThinkingRatio: 0.6,
+      },
+      pricingOverrides: {},
+    },
+    null,
+    2,
+  );
+}
