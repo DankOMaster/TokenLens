@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/@dankomaster/tokenlens"><img src="https://img.shields.io/npm/v/@dankomaster/tokenlens?style=flat-square&color=0ea5e9" alt="npm version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
   <a href="https://github.com/DankOMaster/TokenLens/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DankOMaster/TokenLens/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-10b981?style=flat-square" alt="Zero Dependencies" />
@@ -22,20 +23,18 @@
 
 ## Try It in 5 Seconds
 
-- **Zero-Install Browser App:** Open **[dankomaster.github.io/TokenLens](https://dankomaster.github.io/TokenLens/)** to explore live charts, simulate prompts, compare models in **Prompt Lab**, or **drop any local `.jsonl`/`.json` transcript** (parsed 100% inside your browser — nothing is uploaded).
-- **Live Local Dashboard (Auto-Opens Browser):**
+- **One-Command Local Dashboard (Auto-Opens Browser):**
   ```bash
-  git clone https://github.com/DankOMaster/TokenLens.git
-  cd TokenLens
-  node bin/tokenlens.js          # Watches your real local logs at http://127.0.0.1:4318
+  npx @dankomaster/tokenlens          # Watches your real local logs at http://127.0.0.1:4318
   ```
+- **Zero-Install Browser App:** Open **[dankomaster.github.io/TokenLens](https://dankomaster.github.io/TokenLens/)** to explore live charts, simulate prompts, compare models in **Prompt Lab**, or **drop any local `.jsonl`/`.json` transcript** (parsed 100% inside your browser — nothing is uploaded).
 - **Live Terminal Monitor (`btop`-style) & Auto-Fix Guardrails:**
   ```bash
-  node bin/tokenlens.js top --demo     # Live refreshing terminal usage monitor
-  node bin/tokenlens.js fix --write    # Writes tailored AGENTS.md rules & .geminiignore
+  npx @dankomaster/tokenlens top --demo     # Live refreshing terminal usage monitor
+  npx @dankomaster/tokenlens fix --write    # Writes tailored AGENTS.md rules & .geminiignore
   ```
 
-> **Zero `npm install`. Zero runtime dependencies. Zero API keys. Zero cloud uploads.**
+> **Zero runtime dependencies. Zero API keys. Zero cloud uploads.**
 
 ---
 
@@ -97,14 +96,14 @@ TokenLens is designed so **nothing private of yours — or anyone else's — is 
 ## CLI Reference
 
 ```bash
-node bin/tokenlens.js                  # Launch live local dashboard (auto-opens browser)
-node bin/tokenlens.js ui --demo        # Launch Demo Mode (add --no-open to skip browser)
-node bin/tokenlens.js top              # Live refreshing terminal monitor
-node bin/tokenlens.js summary          # Instant terminal usage & savings summary
-node bin/tokenlens.js audit --json     # Detailed TL001-TL007 waste findings
-node bin/tokenlens.js fix --write      # Write tailored TOKENLENS_RULES.md & .geminiignore
-node bin/tokenlens.js export --redact  # Export a privacy-safe offline HTML report
-node bin/tokenlens.js init             # Generate customizable tokenlens.config.json
+npx @dankomaster/tokenlens                  # Launch live local dashboard (auto-opens browser)
+npx @dankomaster/tokenlens ui --demo        # Launch Demo Mode (add --no-open to skip browser)
+npx @dankomaster/tokenlens top              # Live refreshing terminal monitor
+npx @dankomaster/tokenlens summary          # Instant terminal usage & savings summary
+npx @dankomaster/tokenlens audit --json     # Detailed TL001-TL007 waste findings
+npx @dankomaster/tokenlens fix --write      # Write tailored TOKENLENS_RULES.md & .geminiignore
+npx @dankomaster/tokenlens export --redact  # Export a privacy-safe offline HTML report
+npx @dankomaster/tokenlens init             # Generate customizable tokenlens.config.json
 ```
 
 ---
