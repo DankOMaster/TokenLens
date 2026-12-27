@@ -19,7 +19,7 @@ import {
   sanitizePayload,
 } from '../src/index.js';
 import { createTokenLensServer } from '../src/server.js';
-import { renderTerminalSummary, renderMarkdownSummary } from '../src/report.js';
+import { renderTerminalSummary, renderMarkdownSummary, buildStaticHtmlReport } from '../src/report.js';
 
 test('parseAntigravityTranscript extracts real token fields, thinking, tool calls, and truncated bytes', () => {
   const sample = [
@@ -271,6 +271,23 @@ test('privacy helpers scrub OS home directories, emails, API keys, and prompt te
   assert.equal(redacted.sources[0].paths[0], '~/.gemini');
   assert.ok(redacted.analysis.recentTurns[0].prompt.startsWith('Redacted prompt #'));
   assert.ok(redacted.analysis.sessions[0].project.startsWith('project-'));
+});
+
+test('buildStaticHtmlReport preserves $$ template literals and escapes script tags safely', () => {
+  const sessions = createDemoSessions();
+  sessions[0].turns[0].prompt = 'Check $& and </script> and $$100 formatting';
+  const analysis = analyzeUsage(sessions);
+  const html = buildStaticHtmlReport(
+    sanitizePayload({
+      mode: 'demo',
+      sources: [{ id: 'antigravity', paths: ['C:\\Users\\Alice\\.gemini'] }],
+      analysis,
+    }),
+  );
+
+  assert.ok(html.includes('return `$${v.toFixed(2)}`;'), 'must preserve $$ in fmtUsd without String.replace corruption');
+  assert.ok(!html.includes('C:\\Users\\Alice'), 'must not leak OS home paths into exported HTML');
+  assert.ok(!html.includes('</script> and $$100'), 'must escape closing script tags inside embedded JSON');
 });
 
 test('HTTP server serves snapshot, health, and live simulation endpoints', async () => {

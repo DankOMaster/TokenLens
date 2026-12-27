@@ -116,7 +116,31 @@ function getFilteredAnalysis() {
   const promptAll = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
   totals.cacheHitRate = promptAll > 0 ? totals.cacheReadTokens / promptAll : 0;
 
-  return { ...full, totals, sessions, recentTurns, providers, models, tools };
+  // Scale efficiency metrics cleanly for the selected provider
+  const share = full.totals.totalTokens > 0 ? totals.totalTokens / full.totals.totalTokens : 0;
+  const avgScore = sessions.length
+    ? Math.round(sessions.reduce((a, s) => a + (s.efficiencyScore || 75), 0) / sessions.length)
+    : 100;
+  const estSavings = computeLocalWhatIf({ totals, sessions });
+  const efficiency = {
+    score: avgScore,
+    grade: avgScore >= 90 ? 'A' : avgScore >= 80 ? 'B' : avgScore >= 68 ? 'C' : avgScore >= 54 ? 'D' : 'F',
+    potentialTokensSaved: Math.round(totals.totalTokens * (estSavings.savedPct / 100)),
+    potentialUsdSaved: Number(estSavings.savedUsd.toFixed(4)),
+    potentialQuotaSaved: Number((totals.quotaUnits * (estSavings.savedPct / 100)).toFixed(2)),
+    potentialSavingsPct: estSavings.savedPct,
+    quotaExtensionMultiplier: estSavings.quotaMultiplier,
+  };
+
+  // Re-normalize provider share to 100% when viewing a single provider
+  const normProviders = providers.map((p) => ({ ...p, sharePct: 100 }));
+  const filteredDiagnostics = (full.diagnostics || []).map((d) => ({
+    ...d,
+    estimatedTokensSaved: Math.round(d.estimatedTokensSaved * share),
+    estimatedUsdSaved: Number((d.estimatedUsdSaved * share).toFixed(4)),
+  })).filter((d) => d.estimatedTokensSaved > 0 || sessions.length === 0);
+
+  return { ...full, totals, efficiency, sessions, recentTurns, providers: normProviders, models, tools, diagnostics: filteredDiagnostics };
 }
 
 function renderAll() {
@@ -152,6 +176,26 @@ function renderAll() {
 function renderHero(analysis) {
   const t = analysis.totals;
   const e = analysis.efficiency;
+
+  if (t.turns === 0) {
+    $('heroVerdict').innerHTML = `
+      <div>
+        <div class="hero-eyebrow">WAITING FOR LOGS</div>
+        <h1 class="hero-title">No local AI transcripts found yet.</h1>
+        <p class="hero-sub">Drop any Antigravity, Gemini CLI, Claude Code, or Codex <code>.jsonl</code>/<code>.json</code> file here, or switch to Demo Mode to explore.</p>
+      </div>
+      <div class="hero-right">
+        <div class="hero-buttons">
+          <button type="button" class="btn-primary" id="btnHeroDrop">Drop Own Log</button>
+          <button type="button" class="btn-subtle" id="btnHeroDemo">Try Demo Mode</button>
+        </div>
+      </div>
+    `;
+    $('btnHeroDrop').addEventListener('click', () => $('fileDropInput').click());
+    $('btnHeroDemo').addEventListener('click', () => $('btnModeBadge').click());
+    return;
+  }
+
   const heaviest = [...(analysis.sessions || [])].sort((a, b) => b.peakContextTokens - a.peakContextTokens)[0];
   const usedPct = Math.min(100, Math.round((t.quotaUnits / 200) * 100));
   const optPct = Math.max(5, Math.round(usedPct / Math.max(1, e.quotaExtensionMultiplier)));
@@ -575,8 +619,9 @@ function renderPromptLab() {
   const hydro = rows.find((r) => r.id === 'gemini-4-hydrogen');
   const cutPct = neon && hydro ? Math.round((1 - hydro.usd / Math.max(0.0001, neon.usd)) * 100) : 87;
 
+  const compactNote = ctx > 60_000 ? ` Compacting your ${fmtTokens(ctx)} chat first shrinks context ~${(ctx / 20_000).toFixed(1)}×.` : '';
   $('labVerdict').innerHTML = `
-    <strong>Quick Tip:</strong> Running this turn on <strong>Gemini 4 Hydrogen</strong> instead of <strong>Neon (High)</strong> cuts cost by <strong style="color:var(--emerald)">${cutPct}%</strong> (${fmtUsd(neon.usd)} → ${fmtUsd(hydro.usd)}).
+    <strong>Quick Tip:</strong> Running this turn on <strong>Gemini 4 Hydrogen</strong> instead of <strong>Neon (High)</strong> cuts cost by <strong style="color:var(--emerald)">${cutPct}%</strong> (${fmtUsd(neon.usd)} → ${fmtUsd(hydro.usd)}).${compactNote}
   `;
 
   $('labComparisonList').innerHTML = rows
@@ -762,11 +807,32 @@ function simulateTurnClientSide(preset) {
   analysis.totals.totalTokens += totalTokens;
   analysis.totals.totalUsd = Number((analysis.totals.totalUsd + p.usd).toFixed(4));
   analysis.totals.quotaUnits = Number((analysis.totals.quotaUnits + p.quotaUnits).toFixed(2));
+  analysis.totals.peakContextTokens = Math.max(analysis.totals.peakContextTokens, contextTokens);
+  const allIn = analysis.totals.inputTokens + analysis.totals.cacheReadTokens + (analysis.totals.cacheWriteTokens || 0);
+  analysis.totals.cacheHitRate = allIn > 0 ? analysis.totals.cacheReadTokens / allIn : 0;
+
+  // Keep provider & model breakdowns synchronized in client-side simulation
+  const prov = (analysis.providers || []).find((x) => x.id === p.provider);
+  if (prov) {
+    prov.totalTokens += totalTokens;
+    prov.usd = Number((prov.usd + p.usd).toFixed(4));
+  }
+  const grandTotal = Math.max(1, (analysis.providers || []).reduce((a, x) => a + x.totalTokens, 0));
+  for (const x of analysis.providers || []) {
+    x.sharePct = Number(((x.totalTokens / grandTotal) * 100).toFixed(2));
+  }
+  const mod = (analysis.models || []).find((x) => x.id === p.model || x.label === p.modelLabel);
+  if (mod) {
+    mod.totalTokens += totalTokens;
+    mod.usd = Number((mod.usd + p.usd).toFixed(4));
+  }
+
   const target = analysis.sessions.find((s) => s.project === p.project) || analysis.sessions[0];
   if (target) {
     target.turns.push(turn);
     target.turnCount += 1;
     target.totalTokens += totalTokens;
+    target.usd = Number((target.usd + p.usd).toFixed(4));
     target.peakContextTokens = Math.max(target.peakContextTokens, contextTokens);
   }
   renderAll();

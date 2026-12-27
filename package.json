@@ -58,6 +58,6 @@
     "audit": "node bin/tokenlens.js audit",
     "fix": "node bin/tokenlens.js fix",
     "build:pages": "node bin/tokenlens.js export --demo --out docs/index.html",
-    "test": "node --test test/*.test.js"
+    "test": "node --test"
   }
 }

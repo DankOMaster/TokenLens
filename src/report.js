@@ -120,9 +120,9 @@ export function buildStaticHtmlReport(payload) {
   const safeJson = JSON.stringify(payload).replace(/<\/script/gi, '<\\/script');
 
   return html
-    .replace('<link rel="stylesheet" href="/styles.css" />', `<style>\n${css}\n</style>`)
+    .replace('<link rel="stylesheet" href="/styles.css" />', () => `<style>\n${css}\n</style>`)
     .replace(
       '<script type="module" src="/app.js"></script>',
-      `<script>window.__TOKENLENS_SNAPSHOT__ = ${safeJson};</script>\n<script type="module">\n${js}\n</script>`,
+      () => `<script>window.__TOKENLENS_SNAPSHOT__ = ${safeJson};</script>\n<script type="module">\n${js}\n</script>`,
     );
 }

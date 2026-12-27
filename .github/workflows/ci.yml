@@ -9,9 +9,10 @@ on:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [20, 22]
+        node: [20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +21,10 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Run test suite
         run: npm test
-      - name: Smoke-test CLI demo summary & HTML export
+      - name: Smoke-test CLI commands & redacted HTML export
         run: |
           node bin/tokenlens.js summary --demo
-          node bin/tokenlens.js export --demo --out tokenlens-report.html
+          node bin/tokenlens.js audit --demo --json
+          node bin/tokenlens.js fix --demo
+          node bin/tokenlens.js top --demo
+          node bin/tokenlens.js export --demo --redact --out tokenlens-report.html
