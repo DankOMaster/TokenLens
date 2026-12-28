@@ -15,5 +15,5 @@ export { createDemoSessions, injectSimulatedTurn } from './demo.js';
 export { generateFixArtifacts } from './fixer.js';
 export { renderLiveTuiFrame } from './tui.js';
 export { sanitizePath, redactSensitiveText, sanitizePayload } from './privacy.js';
-export { renderCsvReport, buildStaticHtmlReport } from './report.js';
+export { renderCsvReport, renderShareCard, buildStaticHtmlReport } from './report.js';
 export { handleMcpRequest, startMcpStdioServer } from './mcp.js';

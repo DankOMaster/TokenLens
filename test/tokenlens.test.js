@@ -27,6 +27,7 @@ import {
   redactSensitiveText,
   sanitizePayload,
   renderCsvReport,
+  renderShareCard,
   handleMcpRequest,
 } from '../src/index.js';
 import { createTokenLensServer } from '../src/server.js';
@@ -404,6 +405,25 @@ test('privacy helpers scrub OS home directories, emails, API keys, and prompt te
   assert.equal(redacted.sources[0].paths[0], '~/.gemini');
   assert.ok(redacted.analysis.recentTurns[0].prompt.startsWith('Redacted prompt #'));
   assert.ok(redacted.analysis.sessions[0].project.startsWith('project-'));
+});
+
+test('renderShareCard produces privacy-safe box and markdown scorecards', () => {
+  const sessions = createDemoSessions();
+  sessions[0].project = 'super-secret-client-repo';
+  sessions[0].turns[0].prompt = 'TOP_SECRET_PROMPT_DO_NOT_LEAK';
+  const analysis = analyzeUsage(sessions);
+
+  const box = renderShareCard(analysis);
+  assert.ok(box.includes('TokenLens Scorecard'));
+  assert.ok(box.includes('npx @dankomaster/tokenlens share'));
+  assert.ok(!box.includes('super-secret-client-repo'));
+  assert.ok(!box.includes('TOP_SECRET_PROMPT_DO_NOT_LEAK'));
+
+  const md = renderShareCard(analysis, { markdown: true });
+  assert.ok(md.includes('### TokenLens Scorecard'));
+  assert.ok(md.includes('npx @dankomaster/tokenlens share'));
+  assert.ok(!md.includes('super-secret-client-repo'));
+  assert.ok(!md.includes('TOP_SECRET_PROMPT_DO_NOT_LEAK'));
 });
 
 test('buildStaticHtmlReport preserves $$ template literals and escapes script tags safely', () => {

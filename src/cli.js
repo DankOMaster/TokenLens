@@ -12,6 +12,7 @@ import {
   formatUsd,
   renderCsvReport,
   renderMarkdownSummary,
+  renderShareCard,
   renderTerminalSummary,
 } from './report.js';
 import { generateFixArtifacts } from './fixer.js';
@@ -144,6 +145,7 @@ Commands:
   top        Live refreshing terminal monitor (btop-style) for active sessions
   watch      Live quota alert daemon — alerts when a session crosses --alert-context or --budget-usd
   summary    Print terminal usage breakdown, provider bars, and top reduction tips
+  share      Print a privacy-safe scorecard ready to paste into X, Reddit, or Discord
   audit      Print detailed waste diagnostics (TL001-TL007) with savings estimates
   fix        Generate tailored token-saving rules for AGENTS.md & .geminiignore
   export     Export standalone HTML, CSV (--format csv), or JSON report
@@ -366,6 +368,15 @@ export async function runCli(argv = process.argv) {
       fs.writeFileSync(outPath, buildStaticHtmlReport(cleanPayload), 'utf8');
     }
     console.log(`Exported ${fmt.toUpperCase()} TokenLens report to ${outPath}`);
+    return 0;
+  }
+
+  if (command === 'share') {
+    if (sessions.length === 0) {
+      console.log('No local AI coding logs found yet. Run `npx @dankomaster/tokenlens share --demo` to preview a scorecard.');
+      return 0;
+    }
+    console.log(renderShareCard(analysis, { markdown: flags.format === 'markdown' }));
     return 0;
   }
 

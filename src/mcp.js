@@ -69,7 +69,7 @@ export function handleMcpRequest(msg, config) {
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'tokenlens', version: '1.1.0' },
+        serverInfo: { name: 'tokenlens', version: '1.2.0' },
       },
     };
   }

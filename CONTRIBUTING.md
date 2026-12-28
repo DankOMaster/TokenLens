@@ -15,7 +15,7 @@ npm run demo
 
 ## Adding Support for a New AI Coding Tool (5 Minutes)
 
-Want to add native support for Cursor, Windsurf, Cline, Aider, OpenCode, or another local agent?
+Want to add native support for Windsurf, GitHub Copilot CLI, Amp, Goose, or another local agent?
 
 1. Create a parser in `src/parsers/<tool-id>.js` exporting:
    - `discover<Tool>Files(rootPaths)`

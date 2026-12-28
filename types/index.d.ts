@@ -94,3 +94,4 @@ export function analyzeUsage(sessions: NormalizedSession[], options?: Record<str
 export function simulateOptimization(analysis: UsageAnalysis, controls?: { compactAt?: number; routeSimpleTurns?: boolean; trimToolOutputs?: boolean; cacheBoostPct?: number }): Record<string, number>;
 export function createDemoSessions(nowMs?: number): NormalizedSession[];
 export function injectSimulatedTurn(sessions: NormalizedSession[], presetKey?: 'snowball' | 'bloat' | 'overkill' | 'optimized'): NormalizedTurn | null;
+export function renderShareCard(analysis: UsageAnalysis, options?: { markdown?: boolean }): string;

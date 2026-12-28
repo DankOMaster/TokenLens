@@ -162,6 +162,78 @@ export function renderCsvReport(analysis) {
 }
 
 /**
+ * Render a compact, privacy-safe share card for X/Twitter, Reddit, or Discord.
+ * Contains ONLY aggregate stats — zero prompts, repo names, or file paths.
+ */
+export function renderShareCard(analysis, { markdown = false } = {}) {
+  const t = analysis.totals;
+  const e = analysis.efficiency;
+  const cachePct = Math.round((t.cacheHitRate || 0) * 100);
+  const topLeak = [...(analysis.diagnostics || [])].sort(
+    (a, b) => (b.estimatedTokensSaved || 0) - (a.estimatedTokensSaved || 0),
+  )[0];
+  const shortLeakTitle = topLeak
+    ? `${topLeak.title.replace(/ in Long Uncompacted Sessions| Used on Simple Turns| Bloating Context Window| & Idle TTL Breaks/g, '')} (-${formatTokens(topLeak.estimatedTokensSaved)} tok)`
+    : 'None detected — clean usage!';
+
+  const savingsPct = Math.round(e.potentialSavingsPct || 0);
+  if (markdown) {
+    const providerList = (analysis.providers || [])
+      .slice(0, 4)
+      .map((p) => `${p.name} (${Math.round(p.sharePct)}%)`)
+      .join(' · ');
+    return [
+      `### TokenLens Scorecard — Grade **${e.grade}** (${e.score}/100)`,
+      `- **Tokens:** ${formatTokens(t.totalTokens)} (${cachePct}% cache hit) · **Est. Cost:** ${formatUsd(t.totalUsd)}`,
+      `- **Avoidable Waste:** -${savingsPct}% (${formatTokens(e.potentialTokensSaved)} tok / ${formatUsd(e.potentialUsdSaved)}) → **${e.quotaExtensionMultiplier}x longer quota**`,
+      `- **Biggest Leak:** ${shortLeakTitle}`,
+      ...(providerList ? [`- **Tools:** ${providerList}`] : []),
+      '',
+      `> Check yours locally (zero uploads): \`npx @dankomaster/tokenlens share\``,
+    ].join('\n');
+  }
+
+  const W = 57;
+  const pad = (str) => {
+    const clipped = str.length > W - 4 ? str.slice(0, W - 5) + '…' : str;
+    return `│  ${clipped.padEnd(W - 4)}  │`;
+  };
+  const top = `╭${'─'.repeat(W)}╮`;
+  const mid = `├${'─'.repeat(W)}┤`;
+  const bot = `╰${'─'.repeat(W)}╯`;
+
+  const lines = [
+    '',
+    top,
+    pad(`TokenLens Scorecard · Grade ${e.grade} (${e.score}/100)`),
+    mid,
+    pad(`Tokens       ${formatTokens(t.totalTokens)}  (${cachePct}% cache hit)`),
+    pad(`Est. Cost    ${formatUsd(t.totalUsd)}  across ${t.sessions} sessions (${t.turns} turns)`),
+    pad(`Avoidable    -${savingsPct}% waste (-${formatTokens(e.potentialTokensSaved)} tok / ${formatUsd(e.potentialUsdSaved)})`),
+    pad(`Quota Gain   ${e.quotaExtensionMultiplier}x longer quota`),
+    pad(`Biggest Leak ${shortLeakTitle}`),
+  ];
+
+  const topProviders = (analysis.providers || []).slice(0, 4);
+  if (topProviders.length > 0) {
+    lines.push(mid);
+    for (const p of topProviders) {
+      const label = p.name.slice(0, 12).padEnd(12);
+      const pct = `${Math.round(p.sharePct)}%`.padStart(4);
+      lines.push(pad(`${label} ${bar((p.sharePct || 0) / 100, 18)} ${pct}`));
+    }
+  }
+
+  lines.push(mid);
+  lines.push(pad('100% local · Zero prompts or paths included'));
+  lines.push(pad('Run yours: npx @dankomaster/tokenlens share'));
+  lines.push(bot);
+  lines.push('');
+
+  return lines.join('\n');
+}
+
+/**
  * Generate a self-contained static HTML dashboard snapshot with embedded data.
  */
 export function buildStaticHtmlReport(payload) {

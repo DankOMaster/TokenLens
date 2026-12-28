@@ -1,121 +1,199 @@
 <p align="center">
-  <img src="./docs/assets/tokenlens-banner.jpg" alt="TokenLens — AI Token & Quota Usage Visualizer for Antigravity, Gemini CLI, Claude Code & Codex" width="100%" />
+  <img src="./docs/assets/tokenlens-banner.jpg" alt="TokenLens — See where your AI coding tokens go and cut waste by up to 65%" width="100%" />
+</p>
+
+<h3 align="center">Stop burning AI coding quota blind.</h3>
+
+<p align="center">
+  See where every token goes — and cut waste by up to <strong>65%</strong> in one command.<br />
+  <sub>Works out of the box with Claude Code · OpenAI Codex · Antigravity · Gemini CLI · Cursor · Cline · OpenCode · Aider</sub>
 </p>
 
 <p align="center">
-  <strong>See where your Google Antigravity, Gemini CLI, Claude Code &amp; OpenAI Codex usage goes — and stretch your quota up to 3× longer.</strong>
+  <a href="https://dankomaster.github.io/TokenLens/"><img src="https://img.shields.io/badge/Try%20Live%20Demo-No%20Install%20Required-0ea5e9?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Try Live Demo" /></a>
 </p>
 
 <p align="center">
-  <a href="https://dankomaster.github.io/TokenLens/"><img src="https://img.shields.io/badge/Try%20Live%20Demo-No%20Install%20Required-0ea5e9?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Try Live Interactive Demo" /></a>
-</p>
-
-<p align="center">
+  <a href="https://github.com/DankOMaster/TokenLens/stargazers"><img src="https://img.shields.io/github/stars/DankOMaster/TokenLens?style=flat-square&color=f59e0b" alt="GitHub Stars" /></a>
   <a href="https://www.npmjs.com/package/@dankomaster/tokenlens"><img src="https://img.shields.io/npm/v/@dankomaster/tokenlens?style=flat-square&color=0ea5e9" alt="npm version" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
-  <a href="https://github.com/DankOMaster/TokenLens/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DankOMaster/TokenLens/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://www.npmjs.com/package/@dankomaster/tokenlens"><img src="https://img.shields.io/npm/dm/@dankomaster/tokenlens?style=flat-square&color=6366f1" alt="npm downloads" /></a>
   <img src="https://img.shields.io/badge/dependencies-0-10b981?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Node.js-%3E%3D20-38bdf8?style=flat-square" alt="Node.js >= 20" />
-  <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20%26%20Redacted-818cf8?style=flat-square" alt="100% Local & Privacy-Safe" />
+  <a href="https://github.com/DankOMaster/TokenLens/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DankOMaster/TokenLens/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
 </p>
-
----
-
-## Try It in 5 Seconds
-
-- **One-Command Local Dashboard (Auto-Opens Browser):**
-  ```bash
-  npx @dankomaster/tokenlens          # Watches your real local logs at http://127.0.0.1:4318
-  ```
-- **Zero-Install Browser App:** Open **[dankomaster.github.io/TokenLens](https://dankomaster.github.io/TokenLens/)** to explore live charts, simulate prompts, compare models in **Prompt Lab**, or **drop any local `.jsonl`/`.json` transcript** (parsed 100% inside your browser — nothing is uploaded).
-- **Live Terminal Monitor (`btop`-style) & Auto-Fix Guardrails:**
-  ```bash
-  npx @dankomaster/tokenlens top --demo     # Live refreshing terminal usage monitor
-  npx @dankomaster/tokenlens fix --write    # Writes tailored AGENTS.md rules & .geminiignore
-  ```
-
-> **Zero runtime dependencies. Zero API keys. Zero cloud uploads.**
-
----
-
-## Clean, Uncluttered Dashboard
-
-### 1. Overview — Instant Verdict, Context Snowball Curve & Prompts Eating Usage
-
-Understand where your quota went in 2 seconds: one plain-English headline, 3 core metrics, a live **Context Snowball Curve**, **Tools / Models / Bloat** breakdown, clickable prompt bars, and a 1-click **Safe View** toggle that hides all prompt text and project names for screenshots or screen-sharing:
 
 <p align="center">
-  <img src="./docs/assets/dashboard-overview.png" alt="TokenLens Minimalist Overview Dashboard — Hero Verdict, 3 Core KPIs, Context Snowball Curve, Tool Breakdown, and Prompts Eating Usage" width="100%" />
-</p>
-
-### 2. Save Quota — Simple Simulator, Top Fixes & Copy-Ready Guardrails
-
-Adjust 3 simple habits to preview your exact token reduction and quota multiplier, review your highest-impact fixes (`TL001`–`TL007`), copy tailored `AGENTS.md` / `.geminiignore` rules, or download a privacy-safe PNG Efficiency Card:
-
-<p align="center">
-  <img src="./docs/assets/savings-advisor.png" alt="TokenLens Save Quota View — Simple Savings Simulator, Ranked Fixes, and Copy-Ready Guardrails" width="100%" />
-</p>
-
-### 3. Prompt Lab — Check Model Cost Before Sending + Private Log Drop
-
-Compare fast vs. flagship models (`Gemini 4 Hydrogen` vs `Neon High`, `Claude Haiku` vs `Opus`, `GPT-5 Mini` vs `Codex`) before hitting send, or drop any local `.jsonl`/`.json` transcript to analyze it privately in your browser:
-
-<p align="center">
-  <img src="./docs/assets/prompt-lab.png" alt="TokenLens Prompt Lab — Pre-Flight Model Cost Comparator and Private Log Drop Zone" width="100%" />
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#why-tokenlens">Why TokenLens</a> ·
+  <a href="#what-you-see">Screenshots</a> ·
+  <a href="#supported-tools">Supported Tools</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#use-with-mcp">MCP</a> ·
+  <a href="#privacy">Privacy</a>
 </p>
 
 ---
 
-## How It Works (100% Local & Private)
+## Quick Start
 
-<p align="center">
-  <img src="./docs/assets/how-it-works.jpg" alt="How TokenLens Works — Local AI Log Parsers, Waste Engine, and Live Visuals" width="100%" />
-</p>
-
-| AI Coding Tool | Local Log Path Auto-Discovered | Accurate Parsing |
-| :--- | :--- | :--- |
-| **Google Antigravity** | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Parses `PLANNER_RESPONSE` fresh input, cache reads, output, thinking & truncated tool bytes |
-| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.json` & `*.jsonl` | Parses `tokens.input`, `tokens.cached` (no double-count), `tokens.output`, `tokens.thoughts` & tool results |
-| **Claude Code** | `~/.claude/projects/**/*.jsonl` | Deduplicates split multi-block assistant lines by `message.id` & preserves repo names via `cwd` |
-| **OpenAI Codex CLI** | `~/.codex/sessions/**/*.jsonl` & `archived_sessions/` | Sums `last_token_usage` deltas, skips duplicate watermarks & separates `cached_input_tokens` |
-| **Cline / Roo Code** | VS Code `globalStorage/*/tasks/*/ui_messages.json` | Parses `api_req_started` input, output, cache read & cache write metrics |
-| **OpenCode** | `~/.local/share/opencode/storage/message/` | Parses message `tokens.input`, `output`, `cache.read/write` & `reasoning` |
-| **Aider** | `.aider.chat.history.md` | Parses `Tokens: ... sent, ... cache hit, ... received` session blocks |
-| **Cursor** | `~/.cursor/sessions/*.jsonl` & `*.json` | Parses agent/composer session exports |
-| **Custom JSONL Agent** | Configured via `tokenlens.config.json` | Map any custom JSONL log schema with dot-path selectors |
-
----
-
-## Built-In Privacy Guard
-
-TokenLens is designed so **nothing private of yours — or anyone else's — is ever shared**:
-- **Zero network requests**: Binds strictly to `127.0.0.1`; the hosted browser demo parses dropped files purely in client-side memory.
-- **Automatic path & secret scrubbing**: Home directories (`C:\Users\<name>\`, `/Users/<name>/`, `/home/<name>/`) are always collapsed to `~/...`; API keys, Bearer tokens, and email addresses are automatically redacted.
-- **1-Click Safe View**: Toggle **Safe View** in the top bar to instantly mask every prompt and project name before taking screenshots or screen-sharing.
-- **Redacted exports**: Pass `--redact` to `node bin/tokenlens.js export --redact` to strip all prompt text and project names from exported HTML reports.
-- **Privacy-Safe Share Card**: Downloaded PNG efficiency cards contain only aggregate scores and percentages — zero prompts or file paths.
-
----
-
-## CLI & MCP Reference
+Run it directly with zero install:
 
 ```bash
-npx @dankomaster/tokenlens                              # Launch live local dashboard (auto-opens browser)
-npx @dankomaster/tokenlens ui --demo                    # Launch Demo Mode (auto-increments port if busy)
-npx @dankomaster/tokenlens top                          # Live refreshing terminal monitor
-npx @dankomaster/tokenlens watch --alert-context 60k    # Alert the second a chat crosses 60k tokens
-npx @dankomaster/tokenlens summary                      # Instant terminal usage & savings summary
-npx @dankomaster/tokenlens audit --json                 # Detailed TL001-TL007 waste findings
-npx @dankomaster/tokenlens fix --write                  # Write tailored TOKENLENS_RULES.md & .geminiignore
-npx @dankomaster/tokenlens export --format csv          # Export Excel/Sheets-ready CSV report
-npx @dankomaster/tokenlens export --redact              # Export a privacy-safe offline HTML report
-npx @dankomaster/tokenlens mcp                          # Zero-dependency stdio MCP server for AI agents
-npx @dankomaster/tokenlens init                         # Generate customizable tokenlens.config.json
+# npm
+npx @dankomaster/tokenlens
+
+# bun / pnpm
+bunx @dankomaster/tokenlens
+pnpx @dankomaster/tokenlens
 ```
 
-### Use TokenLens Over MCP (Let Your Agent Check Its Own Burn)
+That opens a live local dashboard at `http://127.0.0.1:4318` reading your real local logs. **No API keys. No account. No cloud upload.**
 
-Add TokenLens to your Antigravity, Claude Code, Codex, or Cursor MCP config so the agent can call `tokenlens_summary`, `tokenlens_audit`, `tokenlens_check_session`, and `tokenlens_generate_fixes`:
+Want to try it without touching your terminal? Open the **[Live Browser Demo](https://dankomaster.github.io/TokenLens/)** or drop any local log file straight into the page (parsed 100% in your browser).
+
+<p align="center">
+  <img src="./docs/assets/dashboard-overview.png" alt="TokenLens Overview Dashboard" width="100%" />
+</p>
+
+### Check Your Score in 1 Second
+
+Run `share` for a privacy-safe terminal scorecard (zero prompts, zero paths):
+
+```bash
+npx @dankomaster/tokenlens share
+```
+
+```text
+╭─────────────────────────────────────────────────────────╮
+│  TokenLens Scorecard · Grade F (53/100)                 │
+├─────────────────────────────────────────────────────────┤
+│  Tokens       1.23M  (77% cache hit)                    │
+│  Est. Cost    $1.96  across 5 sessions (23 turns)       │
+│  Avoidable    -66% waste (-807.9k tok / $1.08)          │
+│  Quota Gain   2.77x longer quota                        │
+│  Biggest Leak Context Snowballing (-433.3k tok)         │
+├─────────────────────────────────────────────────────────┤
+│  Antigravity  ██████████░░░░░░░░  55%                   │
+│  Claude Code  ████░░░░░░░░░░░░░░  22%                   │
+│  OpenAI Codex ███░░░░░░░░░░░░░░░  15%                   │
+│  Gemini CLI   █░░░░░░░░░░░░░░░░░   8%                   │
+├─────────────────────────────────────────────────────────┤
+│  100% local · Zero prompts or paths included            │
+│  Run yours: npx @dankomaster/tokenlens share            │
+╰─────────────────────────────────────────────────────────╯
+```
+
+---
+
+## Why TokenLens?
+
+AI coding agents re-send your whole chat history on every turn. One long thread, a huge file read, or using a flagship model for a quick rename can wipe out a 5-hour quota in 20 minutes — and you never see why.
+
+Most token trackers only show you the bill. **TokenLens shows you what burned your quota and writes the fix for you.**
+
+| What you get | Basic Token Trackers | **TokenLens** |
+| :--- | :---: | :---: |
+| Tracks 8+ AI coding tools in one view | Sometimes | **Yes (auto-discovered)** |
+| Pinpoints *why* quota burned (7 waste checks) | No | **Yes (`TL001`–`TL007`)** |
+| Auto-writes `AGENTS.md` / `.geminiignore` fixes | No | **Yes (`fix --write`)** |
+| Live terminal monitor (`btop`-style) + alerts | Sometimes | **Yes (`top` & `watch`)** |
+| Check prompt cost *before* hitting send | No | **Yes (Prompt Lab)** |
+| MCP server so your agent checks its own burn | No | **Yes (`mcp`)** |
+| Zero-install web demo + private log drop | No | **Yes** |
+| 1-click Safe View + shareable scorecard | No | **Yes** |
+| Runtime dependencies | Dozens | **0 (pure Node.js 20+)** |
+
+---
+
+## What You See
+
+### 1. Cut Waste & Auto-Write Rules
+Move 3 simple sliders to see how much longer your quota lasts, inspect the exact habits burning tokens, and generate copy-ready rules for your repo.
+
+<p align="center">
+  <img src="./docs/assets/savings-advisor.png" alt="TokenLens Save Quota View" width="100%" />
+</p>
+
+### 2. Check Model Cost Before You Send
+Compare fast vs. flagship models side-by-side before running a heavy prompt, or drop any local `.jsonl`/`.json` transcript to inspect it privately in your browser.
+
+<p align="center">
+  <img src="./docs/assets/prompt-lab.png" alt="TokenLens Prompt Lab" width="100%" />
+</p>
+
+---
+
+## Supported Tools
+
+TokenLens automatically finds local logs across your coding tools — no setup required.
+
+| AI Coding Tool | Auto-Discovered | What's Tracked |
+| :--- | :---: | :--- |
+| **Claude Code** | Yes | Fresh input, cache read/write, output, repo names |
+| **OpenAI Codex CLI** | Yes | Turn deltas, cached input, output, active & archived sessions |
+| **Google Antigravity** | Yes | Fresh input, cache reads, output, thinking, truncated tool bytes |
+| **Gemini CLI** | Yes | Input, cached tokens, output, thoughts, tool calls |
+| **Cursor** | Yes | Agent & composer session token usage |
+| **Cline / Roo Code** | Yes | Task input, output, cache read & cache write |
+| **OpenCode** | Yes | Input, output, cache read/write, reasoning tokens |
+| **Aider** | Yes | Sent, cache hit, and received session blocks |
+| **Custom JSONL Agent** | Via config | Map any JSONL log with `tokenlens init` |
+
+<details>
+<summary><strong>View exact local log paths &amp; parsing details</strong></summary>
+
+<br />
+
+<p align="center">
+  <img src="./docs/assets/how-it-works.jpg" alt="How TokenLens Works — Local Parsers, Waste Engine, and Live Dashboard" width="100%" />
+</p>
+
+| AI Coding Tool | Local Log Path | Parsing Notes |
+| :--- | :--- | :--- |
+| **Claude Code** | `~/.claude/projects/**/*.jsonl` | Deduplicates split multi-block assistant lines by `message.id` &amp; preserves repo names via `cwd` |
+| **OpenAI Codex CLI** | `~/.codex/sessions/**/*.jsonl` &amp; `archived_sessions/` | Sums `last_token_usage` deltas, skips duplicate watermarks &amp; separates `cached_input_tokens` |
+| **Google Antigravity** | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Parses `PLANNER_RESPONSE` fresh input, cache reads, output, thinking &amp; truncated tool bytes |
+| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.json` &amp; `*.jsonl` | Parses `tokens.input`, `tokens.cached` (no double-count), `tokens.output`, `tokens.thoughts` |
+| **Cline / Roo Code** | VS Code `globalStorage/*/tasks/*/ui_messages.json` | Parses `api_req_started` input, output, cache read &amp; cache write metrics |
+| **OpenCode** | `~/.local/share/opencode/storage/message/` | Parses message `tokens.input`, `output`, `cache.read/write` &amp; `reasoning` |
+| **Aider** | `.aider.chat.history.md` | Parses `Tokens: ... sent, ... cache hit, ... received` blocks |
+| **Cursor** | `~/.cursor/sessions/*.jsonl` &amp; `*.json` | Parses agent/composer session exports |
+| **Custom JSONL** | Configured in `tokenlens.config.json` | Map any custom JSONL schema using dot-path selectors |
+
+</details>
+
+---
+
+## Commands
+
+```bash
+# Dashboard & terminal monitor
+npx @dankomaster/tokenlens                              # Live web dashboard (auto-opens browser)
+npx @dankomaster/tokenlens top                          # Live refreshing terminal monitor (btop-style)
+npx @dankomaster/tokenlens watch --alert-context 60k    # Ping you the second a chat crosses 60k tokens
+
+# Quick reports & shareable card
+npx @dankomaster/tokenlens summary                      # Terminal breakdown + top ways to save
+npx @dankomaster/tokenlens share                        # Privacy-safe scorecard for X / Reddit / Discord
+npx @dankomaster/tokenlens share --markdown             # Markdown scorecard for PRs / issues / Reddit
+npx @dankomaster/tokenlens audit --json                 # Full TL001-TL007 waste findings as JSON
+
+# Auto-fix & export
+npx @dankomaster/tokenlens fix --write                  # Write tailored TOKENLENS_RULES.md & .geminiignore
+npx @dankomaster/tokenlens export --format csv          # Export Excel / Google Sheets CSV
+npx @dankomaster/tokenlens export --redact              # Export offline HTML with all prompts hidden
+npx @dankomaster/tokenlens init                         # Create tokenlens.config.json
+```
+
+Tip: add `--demo` to any command to preview it with sample data, or `--days 7` / `--provider claude-code` to filter.
+
+---
+
+## Use with MCP
+
+Let your AI agent check its own burn rate and tell you when to run `/compact`.
+
+Add this to your **Claude Code**, **Antigravity**, **Codex**, or **Cursor** MCP config:
 
 ```json
 {
@@ -128,16 +206,45 @@ Add TokenLens to your Antigravity, Claude Code, Codex, or Cursor MCP config so t
 }
 ```
 
+Exposes 4 tools: `tokenlens_summary`, `tokenlens_audit`, `tokenlens_check_session`, and `tokenlens_generate_fixes`.
+
 ---
 
-## Contributing & Tests
+## Privacy
 
-Adding native support for Cursor, Cline, Windsurf, Aider, or OpenCode takes ~5 minutes — see **[CONTRIBUTING.md](./CONTRIBUTING.md)**.
+Your prompts and code never leave your machine:
+
+- **Zero network requests** — binds strictly to `127.0.0.1`; the web demo parses dropped logs in browser memory.
+- **Zero dependencies** — pure Node.js 20+ ESM, zero telemetry or third-party packages.
+- **Auto-scrubbed** — strips home paths (`C:\Users\<you>`, `/Users/<you>`), API keys, Bearer tokens, and emails automatically.
+- **Screenshot-ready** — 1-click **Safe View** hides every prompt and project name; `share` and PNG cards only include aggregate stats.
+
+See [SECURITY.md](./SECURITY.md) for full details.
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#DankOMaster/TokenLens&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=DankOMaster/TokenLens&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=DankOMaster/TokenLens&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=DankOMaster/TokenLens&type=Date" width="100%" />
+  </picture>
+</a>
+
+---
+
+## Contributing
+
+Adding a new AI coding tool (Windsurf, GitHub Copilot CLI, Amp, Goose, etc.) takes ~5 minutes — see **[CONTRIBUTING.md](./CONTRIBUTING.md)**.
 
 ```bash
+git clone https://github.com/DankOMaster/TokenLens.git
+cd TokenLens
 npm test
 ```
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) — if TokenLens helped stretch your quota, consider giving it a ⭐ on GitHub!
