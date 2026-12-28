@@ -545,7 +545,7 @@ export function analyzeUsage(sessions, options = {}) {
     .sort((a, b) => a.hour.localeCompare(b.hour))
     .map((h) => ({ ...h, usd: round4(h.usd) }));
 
-  return {
+  const baseResult = {
     generatedAt: new Date().toISOString(),
     totals,
     efficiency: {
@@ -569,6 +569,13 @@ export function analyzeUsage(sessions, options = {}) {
     recentTurns: allTurns.slice(0, 60),
     thresholds,
   };
+
+  baseResult.rolling5h = computeRollingBlocks(baseResult, {
+    windowHours: 5,
+    nowMs: options.nowMs,
+  });
+
+  return baseResult;
 }
 
 function buildDiagnostics(diagData, totals, thresholds) {
@@ -778,6 +785,253 @@ export function scoreToGrade(score) {
   if (score >= 68) return 'C';
   if (score >= 54) return 'D';
   return 'F';
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function toPeriodKey(ms, granularity) {
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = pad2(d.getMonth() + 1);
+  const day = pad2(d.getDate());
+  if (granularity === 'monthly') return `${y}-${m}`;
+  if (granularity === 'weekly') {
+    // Monday-anchored week start in local time
+    const dow = (d.getDay() + 6) % 7;
+    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dow);
+    return `${monday.getFullYear()}-${pad2(monday.getMonth() + 1)}-${pad2(monday.getDate())}`;
+  }
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Parse YYYYMMDD or YYYY-MM-DD into a local start/end-of-day timestamp.
+ */
+export function parseDateFilter(raw, endOfDay = false) {
+  if (!raw) return null;
+  const clean = String(raw).trim().replace(/-/g, '');
+  if (!/^\d{8}$/.test(clean)) return null;
+  const y = Number(clean.slice(0, 4));
+  const m = Number(clean.slice(4, 6)) - 1;
+  const d = Number(clean.slice(6, 8));
+  const dt = endOfDay
+    ? new Date(y, m, d, 23, 59, 59, 999)
+    : new Date(y, m, d, 0, 0, 0, 0);
+  const ms = dt.getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Aggregate usage across daily, weekly, or monthly periods with optional provider/model breakdown.
+ */
+export function aggregateByPeriod(analysis, { granularity = 'daily', since = null, until = null } = {}) {
+  const sinceMs = parseDateFilter(since, false);
+  const untilMs = parseDateFilter(until, true);
+  const buckets = new Map();
+
+  for (const session of analysis.sessions || []) {
+    for (const turn of session.turns || []) {
+      const tsMs = Date.parse(turn.timestamp);
+      if (!Number.isFinite(tsMs)) continue;
+      if (sinceMs !== null && tsMs < sinceMs) continue;
+      if (untilMs !== null && tsMs > untilMs) continue;
+
+      const key = toPeriodKey(tsMs, granularity);
+      let row = buckets.get(key);
+      if (!row) {
+        row = {
+          period: key,
+          sessionsSet: new Set(),
+          turns: 0,
+          inputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          usd: 0,
+          quotaUnits: 0,
+          byProvider: new Map(),
+        };
+        buckets.set(key, row);
+      }
+
+      row.sessionsSet.add(session.id);
+      row.turns++;
+      row.inputTokens += turn.inputTokens || 0;
+      row.cacheReadTokens += turn.cacheReadTokens || 0;
+      row.cacheWriteTokens += turn.cacheWriteTokens || 0;
+      row.outputTokens += turn.outputTokens || 0;
+      row.totalTokens += turn.totalTokens || 0;
+      row.usd += turn.usd || 0;
+      row.quotaUnits += turn.quotaUnits || 0;
+
+      const pKey = session.providerName || session.provider;
+      let pRow = row.byProvider.get(pKey);
+      if (!pRow) {
+        pRow = {
+          provider: session.provider,
+          name: pKey,
+          turns: 0,
+          inputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          usd: 0,
+        };
+        row.byProvider.set(pKey, pRow);
+      }
+      pRow.turns++;
+      pRow.inputTokens += turn.inputTokens || 0;
+      pRow.cacheReadTokens += turn.cacheReadTokens || 0;
+      pRow.cacheWriteTokens += turn.cacheWriteTokens || 0;
+      pRow.outputTokens += turn.outputTokens || 0;
+      pRow.totalTokens += turn.totalTokens || 0;
+      pRow.usd += turn.usd || 0;
+    }
+  }
+
+  return [...buckets.values()]
+    .sort((a, b) => a.period.localeCompare(b.period))
+    .map((r) => {
+      const promptAll = r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens;
+      return {
+        period: r.period,
+        sessions: r.sessionsSet.size,
+        turns: r.turns,
+        inputTokens: r.inputTokens,
+        cacheReadTokens: r.cacheReadTokens,
+        cacheWriteTokens: r.cacheWriteTokens,
+        outputTokens: r.outputTokens,
+        totalTokens: r.totalTokens,
+        cacheHitRate: promptAll > 0 ? round2(r.cacheReadTokens / promptAll) : 0,
+        usd: round4(r.usd),
+        quotaUnits: round2(r.quotaUnits),
+        breakdown: [...r.byProvider.values()]
+          .map((p) => {
+            const pPrompt = p.inputTokens + p.cacheReadTokens + p.cacheWriteTokens;
+            return {
+              ...p,
+              cacheHitRate: pPrompt > 0 ? round2(p.cacheReadTokens / pPrompt) : 0,
+              usd: round4(p.usd),
+            };
+          })
+          .sort((a, b) => b.totalTokens - a.totalTokens),
+      };
+    });
+}
+
+/**
+ * Group turns into rolling 5-hour quota blocks and compute live burn rate & reset countdown.
+ */
+export function computeRollingBlocks(analysis, { windowHours = 5, nowMs = Date.now() } = {}) {
+  const windowMs = windowHours * 3_600_000;
+  const compactThreshold = analysis.thresholds?.compactContextTokens || 60_000;
+  const turns = [];
+
+  for (const session of analysis.sessions || []) {
+    for (const turn of session.turns || []) {
+      const tsMs = Date.parse(turn.timestamp);
+      if (Number.isFinite(tsMs)) {
+        turns.push({ ...turn, tsMs, providerName: session.providerName || session.provider });
+      }
+    }
+  }
+  turns.sort((a, b) => a.tsMs - b.tsMs);
+
+  const blocks = [];
+  let current = null;
+
+  for (const turn of turns) {
+    if (!current || turn.tsMs >= current.endMs) {
+      // Align block start to the hour (matching rolling 5h provider billing windows)
+      const startDate = new Date(turn.tsMs);
+      startDate.setMinutes(0, 0, 0);
+      const startMs = startDate.getTime();
+      current = {
+        startMs,
+        endMs: startMs + windowMs,
+        turns: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        usd: 0,
+        quotaUnits: 0,
+        peakContextTokens: 0,
+        firstTurnMs: turn.tsMs,
+        lastTurnMs: turn.tsMs,
+        providers: new Set(),
+      };
+      blocks.push(current);
+    }
+
+    current.turns++;
+    current.inputTokens += turn.inputTokens || 0;
+    current.cacheReadTokens += turn.cacheReadTokens || 0;
+    current.cacheWriteTokens += turn.cacheWriteTokens || 0;
+    current.outputTokens += turn.outputTokens || 0;
+    current.totalTokens += turn.totalTokens || 0;
+    current.usd += turn.usd || 0;
+    current.quotaUnits += turn.quotaUnits || 0;
+    current.peakContextTokens = Math.max(current.peakContextTokens, turn.contextTokens || 0);
+    current.lastTurnMs = Math.max(current.lastTurnMs, turn.tsMs);
+    current.providers.add(turn.providerName);
+  }
+
+  const formatted = blocks.map((b) => {
+    const isActive = nowMs >= b.startMs && nowMs < b.endMs;
+    const elapsedMs = isActive
+      ? Math.max(60_000, nowMs - b.firstTurnMs)
+      : Math.max(60_000, b.lastTurnMs - b.firstTurnMs + 60_000);
+    const elapsedMin = Math.max(1, Math.round(elapsedMs / 60_000));
+    const remainingMin = isActive ? Math.max(0, Math.round((b.endMs - nowMs) / 60_000)) : 0;
+    const promptAll = b.inputTokens + b.cacheReadTokens + b.cacheWriteTokens;
+    const tokensPerMinute = Math.round(b.totalTokens / elapsedMin);
+    const usdPerHour = round4((b.usd / elapsedMin) * 60);
+    const totalWindowMin = windowHours * 60;
+    const projectedTokens = isActive ? Math.round(b.totalTokens + tokensPerMinute * remainingMin) : b.totalTokens;
+    const projectedUsd = isActive ? round4(b.usd + (usdPerHour * remainingMin) / 60) : round4(b.usd);
+    const windowElapsedPct = isActive
+      ? round2(Math.min(100, Math.max(0, ((nowMs - b.startMs) / windowMs) * 100)))
+      : 100;
+
+    return {
+      startedAt: new Date(b.startMs).toISOString(),
+      endsAt: new Date(b.endMs).toISOString(),
+      isActive,
+      turns: b.turns,
+      inputTokens: b.inputTokens,
+      cacheReadTokens: b.cacheReadTokens,
+      cacheWriteTokens: b.cacheWriteTokens,
+      outputTokens: b.outputTokens,
+      totalTokens: b.totalTokens,
+      cacheHitRate: promptAll > 0 ? round2(b.cacheReadTokens / promptAll) : 0,
+      usd: round4(b.usd),
+      quotaUnits: round2(b.quotaUnits),
+      peakContextTokens: b.peakContextTokens,
+      elapsedMinutes: elapsedMin,
+      remainingMinutes: remainingMin,
+      windowElapsedPct,
+      tokensPerMinute,
+      usdPerHour,
+      projectedTokens,
+      projectedUsd,
+      needsCompact: b.peakContextTokens >= compactThreshold,
+      providers: [...b.providers],
+      windowMinutes: totalWindowMin,
+    };
+  });
+
+  const activeBlock = formatted.find((b) => b.isActive) || null;
+  return {
+    windowHours,
+    activeBlock,
+    blocks: formatted,
+  };
 }
 
 function formatK(n) {

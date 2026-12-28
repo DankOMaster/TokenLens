@@ -3,16 +3,21 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createSampleConfigText, loadConfig, PROVIDER_META } from './config.js';
 import { scanAllSessions } from './parsers/index.js';
-import { analyzeUsage } from './analyzer.js';
+import { aggregateByPeriod, analyzeUsage, computeRollingBlocks } from './analyzer.js';
 import { createDemoSessions, injectSimulatedTurn } from './demo.js';
 import { createTokenLensServer } from './server.js';
 import {
   buildStaticHtmlReport,
   formatTokens,
   formatUsd,
+  renderBlocksReport,
   renderCsvReport,
   renderMarkdownSummary,
+  renderPeriodCsv,
+  renderPeriodTable,
+  renderSessionsTable,
   renderShareCard,
+  renderStatusLine,
   renderTerminalSummary,
 } from './report.js';
 import { generateFixArtifacts } from './fixer.js';
@@ -38,9 +43,16 @@ export function parseArgs(argv) {
     demo: false,
     open: true,
     write: false,
+    target: 'auto',
     redact: false,
     providers: [],
     days: null,
+    since: null,
+    until: null,
+    breakdown: false,
+    live: false,
+    limit: 15,
+    sort: 'tokens',
     format: 'text',
     out: null,
     config: null,
@@ -66,6 +78,14 @@ export function parseArgs(argv) {
     else if (a === '--json') flags.format = 'json';
     else if (a === '--csv') flags.format = 'csv';
     else if (a === '--markdown' || a === '--md') flags.format = 'markdown';
+    else if (a === '--breakdown' || a === '-b') flags.breakdown = true;
+    else if (a === '--live') flags.live = true;
+    else if (a === '--since' && args[i + 1]) flags.since = args[++i];
+    else if (a === '--until' && args[i + 1]) flags.until = args[++i];
+    else if (a === '--limit' && args[i + 1]) {
+      const lim = Number(args[++i]);
+      if (Number.isFinite(lim) && lim > 0) flags.limit = Math.round(lim);
+    } else if (a === '--sort' && args[i + 1]) flags.sort = args[++i].toLowerCase();
     else if (a === '--port' && args[i + 1]) {
       const p = Number(args[++i]);
       if (Number.isFinite(p) && p >= 0 && p <= 65535) flags.port = p;
@@ -76,6 +96,7 @@ export function parseArgs(argv) {
     } else if (a === '--provider' && args[i + 1]) flags.providers.push(...args[++i].split(',').filter(Boolean));
     else if (a === '--out' && args[i + 1]) flags.out = args[++i];
     else if (a === '--config' && args[i + 1]) flags.config = args[++i];
+    else if (a === '--target' && args[i + 1]) flags.target = args[++i].toLowerCase();
     else if (a === '--format' && args[i + 1]) flags.format = args[++i];
     else if (a === '--alert-context' && args[i + 1]) flags.alertContext = parseCompactTokens(args[++i], 60_000);
     else if (a === '--budget-usd' && args[i + 1]) {
@@ -142,7 +163,13 @@ Usage:
 
 Commands:
   ui         Launch the live local web dashboard and auto-open in browser (default)
-  top        Live refreshing terminal monitor (btop-style) for active sessions
+  daily      Daily token & cost breakdown table (--since, --until, --breakdown)
+  weekly     Weekly token & cost breakdown table
+  monthly    Monthly token & cost breakdown table
+  sessions   Rank heaviest sessions & peak context bloat (--sort tokens|cost|context)
+  blocks     5-hour rolling quota windows, burn rate & reset countdown (--live)
+  statusline Single-line status bar for Claude Code statusLine, tmux, or shell prompts
+  top        Live refreshing terminal monitor (btop-style) with 5h burn rate
   watch      Live quota alert daemon — alerts when a session crosses --alert-context or --budget-usd
   summary    Print terminal usage breakdown, provider bars, and top reduction tips
   share      Print a privacy-safe scorecard ready to paste into X, Reddit, or Discord
@@ -156,11 +183,18 @@ Options:
   --demo                    Use realistic multi-provider sample sessions + live simulator
   --no-open                 Do not auto-open the browser when launching ui
   --redact                  Redact prompt text & project names in exported reports
-  --write                   With 'fix': write .geminiignore and TOKENLENS_RULES.md to cwd
+  --write                   With 'fix': write TOKENLENS_RULES.md & matching ignore files to cwd
+  --target <tool>           With 'fix --write': auto | claude | cursor | gemini | all (default: auto)
   --port <number>           Dashboard server port (default: 4318; auto-increments if busy)
   --host <address>          Bind host (default: 127.0.0.1)
   --provider <list>         Filter: antigravity,gemini-cli,claude-code,codex,cline,opencode,aider,cursor
   --days <number>           Only include sessions updated within the last N days
+  --since <YYYY-MM-DD>      Start date filter for daily/weekly/monthly (also YYYYMMDD)
+  --until <YYYY-MM-DD>      End date filter for daily/weekly/monthly (also YYYYMMDD)
+  --breakdown               Include per-tool sub-rows in daily/weekly/monthly tables
+  --limit <number>          Max rows for 'sessions' (default: 15)
+  --sort <field>            Sort 'sessions' by: tokens | cost | context (default: tokens)
+  --live                    Auto-refresh 'blocks' every 3 seconds in TTY
   --format <fmt>            Output format: text | json | markdown | html | csv
   --out <path>              Output path for export (default: tokenlens-report.html or .csv)
   --alert-context <tokens>  Context threshold for 'watch' alerts (e.g. 60k, default: 60k)
@@ -303,7 +337,36 @@ export async function runCli(argv = process.argv) {
     return 0;
   }
 
-  // Batch analysis commands: summary, audit, fix, export
+  if (command === 'blocks') {
+    const drawBlocks = () => {
+      const curSessions = flags.demo
+        ? createDemoSessions().filter((s) => flags.providers.length === 0 || flags.providers.includes(s.provider))
+        : scanAllSessions(config, { providers: flags.providers, days: flags.days }).sessions;
+      const curAnalysis = analyzeUsage(curSessions, {
+        pricingOverrides: config.pricingOverrides,
+        thresholds: config.thresholds,
+      });
+      const blockInfo = curAnalysis.rolling5h || computeRollingBlocks(curAnalysis);
+      if (flags.format === 'json') {
+        console.log(JSON.stringify(blockInfo, null, 2));
+        return;
+      }
+      if (flags.live && process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
+      console.log(renderBlocksReport(blockInfo, curAnalysis, { modeLabel: flags.demo ? 'demo' : 'live' }));
+    };
+
+    drawBlocks();
+    if (!flags.live || !process.stdout.isTTY || flags.format === 'json') return 0;
+
+    const timer = setInterval(drawBlocks, 3000);
+    process.on('SIGINT', () => {
+      clearInterval(timer);
+      process.exit(0);
+    });
+    return 0;
+  }
+
+  // Batch analysis commands: daily, weekly, monthly, sessions, statusline, summary, share, audit, fix, export
   const sessions = flags.demo
     ? createDemoSessions().filter((s) => flags.providers.length === 0 || flags.providers.includes(s.provider))
     : scanAllSessions(config, { providers: flags.providers, days: flags.days }).sessions;
@@ -313,29 +376,111 @@ export async function runCli(argv = process.argv) {
     thresholds: config.thresholds,
   });
 
+  if (command === 'daily' || command === 'weekly' || command === 'monthly') {
+    const rows = aggregateByPeriod(analysis, {
+      granularity: command,
+      since: flags.since,
+      until: flags.until,
+    });
+    if (flags.format === 'json') {
+      console.log(JSON.stringify(rows, null, 2));
+      return 0;
+    }
+    if (flags.format === 'csv') {
+      process.stdout.write(renderPeriodCsv(rows));
+      return 0;
+    }
+    console.log(
+      renderPeriodTable(rows, {
+        granularity: command,
+        modeLabel: flags.demo ? 'demo' : 'live',
+        breakdown: flags.breakdown,
+      }),
+    );
+    return 0;
+  }
+
+  if (command === 'sessions' || command === 'session') {
+    if (flags.format === 'json') {
+      console.log(JSON.stringify(analysis.sessions.slice(0, flags.limit), null, 2));
+      return 0;
+    }
+    if (flags.format === 'csv') {
+      process.stdout.write(renderCsvReport(analysis));
+      return 0;
+    }
+    console.log(
+      renderSessionsTable(analysis, {
+        limit: flags.limit,
+        sort: flags.sort,
+        modeLabel: flags.demo ? 'demo' : 'live',
+      }),
+    );
+    return 0;
+  }
+
+  if (command === 'statusline') {
+    const blockInfo = analysis.rolling5h || computeRollingBlocks(analysis);
+    if (flags.format === 'json') {
+      console.log(
+        JSON.stringify({
+          text: renderStatusLine(analysis, blockInfo),
+          activeBlock: blockInfo.activeBlock,
+          efficiency: analysis.efficiency,
+          totals: analysis.totals,
+        }),
+      );
+      return 0;
+    }
+    console.log(renderStatusLine(analysis, blockInfo));
+    return 0;
+  }
+
   if (command === 'fix') {
     const artifacts = generateFixArtifacts(analysis);
     if (flags.write) {
       const rulesPath = path.resolve(process.cwd(), 'TOKENLENS_RULES.md');
-      const ignorePath = path.resolve(process.cwd(), '.geminiignore');
       fs.writeFileSync(rulesPath, artifacts.agentRulesMarkdown, 'utf8');
-      if (!fs.existsSync(ignorePath)) {
-        fs.writeFileSync(ignorePath, artifacts.ignoreFileText, 'utf8');
-        console.log(`Wrote ${ignorePath}`);
-      } else {
-        console.log(`Skipped ${ignorePath} (already exists)`);
-      }
       console.log(`Wrote ${rulesPath} — append or include it in AGENTS.md / CLAUDE.md.`);
+
+      const targetMap = {
+        claude: ['.claudeignore'],
+        cursor: ['.cursorignore'],
+        gemini: ['.geminiignore'],
+        all: ['.claudeignore', '.cursorignore', '.geminiignore'],
+      };
+      const ignoreFiles = targetMap[flags.target] || artifacts.recommendedIgnoreFiles || ['.geminiignore'];
+      for (const file of ignoreFiles) {
+        const ignorePath = path.resolve(process.cwd(), file);
+        if (!fs.existsSync(ignorePath)) {
+          fs.writeFileSync(ignorePath, artifacts.ignoreFileText, 'utf8');
+          console.log(`Wrote ${ignorePath}`);
+        } else {
+          console.log(`Skipped ${ignorePath} (already exists)`);
+        }
+      }
       return 0;
     }
     console.log(artifacts.agentRulesMarkdown);
     console.log('---');
     console.log(artifacts.ignoreFileText);
-    console.log('Tip: Run `tokenlens fix --write` to save TOKENLENS_RULES.md and .geminiignore into this folder.');
+    console.log(
+      `Tip: Run \`npx @dankomaster/tokenlens fix --write\` to save TOKENLENS_RULES.md and ${(artifacts.recommendedIgnoreFiles || ['.geminiignore']).join(', ')} into this folder.`,
+    );
     return 0;
   }
 
   if (command === 'export') {
+    const demoSourcePaths = {
+      antigravity: ['~/.gemini/antigravity/brain'],
+      'gemini-cli': ['~/.gemini/tmp'],
+      'claude-code': ['~/.claude/projects'],
+      codex: ['~/.codex/sessions'],
+      cline: ['~/.config/Code/User/globalStorage/*/tasks'],
+      opencode: ['~/.local/share/opencode/storage/message'],
+      aider: ['./.aider.chat.history.md'],
+      cursor: ['~/.cursor/sessions'],
+    };
     const cleanPayload = sanitizePayload(
       {
         mode: flags.demo ? 'demo' : 'live',
@@ -346,7 +491,7 @@ export async function runCli(argv = process.argv) {
         sources: Object.entries(config.providers || {}).map(([id, spec]) => ({
           id,
           enabled: spec.enabled !== false,
-          paths: spec.paths || [],
+          paths: flags.demo ? (demoSourcePaths[id] || []) : (spec.paths || []),
           detected: sessions.some((s) => s.provider === id),
           filesFound: sessions.filter((s) => s.provider === id).length,
           sessionsParsed: sessions.filter((s) => s.provider === id).length,

@@ -167,25 +167,49 @@ TokenLens automatically finds local logs across your coding tools — no setup r
 ## Commands
 
 ```bash
-# Dashboard & terminal monitor
-npx @dankomaster/tokenlens                              # Live web dashboard (auto-opens browser)
+# Daily, weekly, monthly & session tables (drop-in CLI workflow)
+npx @dankomaster/tokenlens daily                        # Daily token & cost breakdown
+npx @dankomaster/tokenlens daily --breakdown            # Include per-tool rows (--since / --until)
+npx @dankomaster/tokenlens weekly                       # Weekly totals
+npx @dankomaster/tokenlens monthly                      # Monthly totals
+npx @dankomaster/tokenlens sessions --sort context      # Rank heaviest chats & peak context bloat
+
+# 5-hour rolling quota monitor & status bar
+npx @dankomaster/tokenlens blocks                       # Active 5h window, burn rate & reset countdown
+npx @dankomaster/tokenlens blocks --live                # Live-updating 5h quota monitor
+npx @dankomaster/tokenlens statusline                   # 1-line status bar for Claude Code / tmux / shell
 npx @dankomaster/tokenlens top                          # Live refreshing terminal monitor (btop-style)
 npx @dankomaster/tokenlens watch --alert-context 60k    # Ping you the second a chat crosses 60k tokens
 
-# Quick reports & shareable card
+# Dashboard, scorecard & auto-fix
+npx @dankomaster/tokenlens                              # Live web dashboard (auto-opens browser)
 npx @dankomaster/tokenlens summary                      # Terminal breakdown + top ways to save
 npx @dankomaster/tokenlens share                        # Privacy-safe scorecard for X / Reddit / Discord
-npx @dankomaster/tokenlens share --markdown             # Markdown scorecard for PRs / issues / Reddit
 npx @dankomaster/tokenlens audit --json                 # Full TL001-TL007 waste findings as JSON
-
-# Auto-fix & export
 npx @dankomaster/tokenlens fix --write                  # Write tailored TOKENLENS_RULES.md & .geminiignore
 npx @dankomaster/tokenlens export --format csv          # Export Excel / Google Sheets CSV
 npx @dankomaster/tokenlens export --redact              # Export offline HTML with all prompts hidden
-npx @dankomaster/tokenlens init                         # Create tokenlens.config.json
 ```
 
-Tip: add `--demo` to any command to preview it with sample data, or `--days 7` / `--provider claude-code` to filter.
+Tip: add `--demo` to any command to preview it with sample data, or `--days 7` / `--provider claude-code` / `--json` / `--csv` to filter and pipe output.
+
+### Plug Into Claude Code's Status Line (or tmux)
+
+Add a live 5-hour burn & `/compact` warning straight to Claude Code (`~/.claude/settings.json`):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "npx -y @dankomaster/tokenlens statusline"
+  }
+}
+```
+
+Output:
+```text
+TokenLens 5h: 1.23M tok · $1.96 · 77% cache · Grade F · resets 2h 25m · /compact (130.1k ctx)
+```
 
 ---
 

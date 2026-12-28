@@ -22,13 +22,14 @@ const state = {
 };
 
 const LAB_MODELS = [
-  { id: 'claude-opus-4', label: 'Claude Opus 4', provider: 'Claude Code', color: '#fb923c', inRate: 15.0, cacheRate: 1.5, outRate: 75.0, weight: 5.0 },
+  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', provider: 'Claude Code', color: '#fb923c', inRate: 5.0, cacheRate: 0.5, outRate: 25.0, weight: 3.5 },
+  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'Claude Code', color: '#fb923c', inRate: 3.0, cacheRate: 0.3, outRate: 15.0, weight: 1.8 },
   { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', provider: 'Antigravity', color: '#38bdf8', inRate: 2.5, cacheRate: 0.25, outRate: 15.0, weight: 3.2 },
-  { id: 'claude-sonnet-4', label: 'Claude Sonnet 4', provider: 'Claude Code', color: '#fb923c', inRate: 3.0, cacheRate: 0.3, outRate: 15.0, weight: 1.8 },
-  { id: 'gpt-5-codex', label: 'GPT-5 Codex', provider: 'Codex', color: '#34d399', inRate: 2.5, cacheRate: 0.25, outRate: 10.0, weight: 2.4 },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', provider: 'Gemini CLI', color: '#818cf8', inRate: 1.25, cacheRate: 0.125, outRate: 10.0, weight: 2.0 },
+  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', provider: 'Codex', color: '#34d399', inRate: 1.75, cacheRate: 0.175, outRate: 14.0, weight: 2.4 },
+  { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', provider: 'Gemini CLI', color: '#818cf8', inRate: 2.0, cacheRate: 0.2, outRate: 12.0, weight: 2.4 },
   { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', provider: 'Claude Code', color: '#fb923c', inRate: 1.0, cacheRate: 0.1, outRate: 5.0, weight: 0.5 },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'Antigravity', color: '#38bdf8', inRate: 0.3, cacheRate: 0.03, outRate: 2.5, weight: 0.5 },
+  { id: 'deepseek-chat', label: 'DeepSeek V3', provider: 'OpenCode', color: '#2dd4bf', inRate: 0.27, cacheRate: 0.07, outRate: 1.1, weight: 0.35 },
   { id: 'gpt-5-mini', label: 'GPT-5 Mini', provider: 'Codex', color: '#34d399', inRate: 0.25, cacheRate: 0.025, outRate: 2.0, weight: 0.4 },
 ];
 
@@ -259,7 +260,7 @@ function renderHero(analysis) {
       <div>
         <div class="hero-eyebrow">WAITING FOR LOGS</div>
         <h1 class="hero-title">No local AI transcripts found yet.</h1>
-        <p class="hero-sub">Drop any Antigravity, Gemini CLI, Claude Code, or Codex <code>.jsonl</code>/<code>.json</code> file here, or switch to Demo Mode to explore.</p>
+        <p class="hero-sub">Drop any Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Cline, OpenCode, or Aider log file here, or switch to Demo Mode to explore.</p>
       </div>
       <div class="hero-right">
         <div class="hero-buttons">
@@ -287,6 +288,13 @@ function renderHero(analysis) {
       ? `${Math.round(e.potentialSavingsPct)}% of tokens were avoidable — led by ${safeProject(heaviest.project, 0)} reaching ${fmtTokens(heaviest.peakContextTokens)} uncompacted tokens and flagship models on quick tasks.`
       : `${Math.round(t.cacheHitRate * 100)}% of input tokens hit prompt cache across ${t.turns} turns.`;
 
+  const active5h = analysis.rolling5h?.activeBlock;
+  const remH = active5h ? Math.floor(active5h.remainingMinutes / 60) : 0;
+  const remM = active5h ? String(active5h.remainingMinutes % 60).padStart(2, '0') : '00';
+  const quotaLine = active5h
+    ? `5h window: <strong>${fmtTokens(active5h.totalTokens)}</strong> (${fmtTokens(active5h.tokensPerMinute)}/min) · resets in <strong>${remH}h ${remM}m</strong>`
+    : `5h window est.: <strong>${usedPct}%</strong> used → <span style="color:var(--emerald)">${optPct}% optimized</span>`;
+
   $('heroVerdict').innerHTML = `
     <div>
       <div class="hero-eyebrow">${e.potentialSavingsPct >= 15 ? 'BIGGEST OPPORTUNITY' : 'HEALTHY USAGE'}</div>
@@ -296,13 +304,15 @@ function renderHero(analysis) {
     <div class="hero-right">
       <div class="hero-buttons">
         <button type="button" class="btn-primary" id="btnHeroFix">Show Me How →</button>
-        <button type="button" class="btn-subtle" id="btnHeroDrop">Drop Own Log</button>
+        <button type="button" class="btn-subtle" id="btnHeroShare">Share Card</button>
+        <button type="button" class="btn-subtle" id="btnHeroDrop">Drop Log</button>
       </div>
-      <div class="quota-inline">5h window est.: <strong>${usedPct}%</strong> used → <span style="color:var(--emerald)">${optPct}% optimized</span></div>
+      <div class="quota-inline">${quotaLine}</div>
     </div>
   `;
 
   $('btnHeroFix').addEventListener('click', () => switchTab('savings'));
+  $('btnHeroShare').addEventListener('click', renderShareCard);
   $('btnHeroDrop').addEventListener('click', () => $('fileDropInput').click());
 }
 
@@ -511,6 +521,67 @@ function renderBreakdown(analysis) {
         `;
       })
       .join('');
+    return;
+  }
+
+  if (state.breakdownView === 'heatmap') {
+    const byDay = new Map();
+    for (const s of analysis.sessions || []) {
+      for (const t of s.turns || []) {
+        const dt = new Date(Date.parse(t.timestamp) || Date.now());
+        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const cur = byDay.get(key) || { tokens: 0, usd: 0, turns: 0 };
+        cur.tokens += t.totalTokens || 0;
+        cur.usd += t.usd || 0;
+        cur.turns += 1;
+        byDay.set(key, cur);
+      }
+    }
+
+    const totalDays = 70; // 10 weeks x 7 days
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const cells = [];
+    let maxDayTok = 1;
+    let activeDays = 0;
+
+    for (let i = totalDays - 1; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 86_400_000);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const stats = byDay.get(key) || { tokens: 0, usd: 0, turns: 0 };
+      if (stats.tokens > maxDayTok) maxDayTok = stats.tokens;
+      if (stats.turns > 0) activeDays++;
+      cells.push({ key, ...stats });
+    }
+
+    const gridHtml = cells
+      .map((c) => {
+        const ratio = c.tokens / maxDayTok;
+        const lvl = c.tokens === 0 ? 0 : ratio >= 0.75 ? 4 : ratio >= 0.45 ? 3 : ratio >= 0.2 ? 2 : 1;
+        const tip = c.turns > 0
+          ? `${c.key}: ${fmtTokens(c.tokens)} tok · ${fmtUsd(c.usd)} (${c.turns} turns)`
+          : `${c.key}: no activity`;
+        return `<span class="hm-cell hm-${lvl}" title="${esc(tip)}" aria-label="${esc(tip)}"></span>`;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="heatmap-wrap">
+        <div class="heatmap-grid" role="img" aria-label="Daily token usage heatmap over the last 10 weeks">${gridHtml}</div>
+        <div class="heatmap-foot">
+          <span><strong>${activeDays}</strong> active day${activeDays === 1 ? '' : 's'} in last 10 weeks</span>
+          <span class="heatmap-legend">
+            Less
+            <span class="hm-cell hm-0"></span>
+            <span class="hm-cell hm-1"></span>
+            <span class="hm-cell hm-2"></span>
+            <span class="hm-cell hm-3"></span>
+            <span class="hm-cell hm-4"></span>
+            More
+          </span>
+        </div>
+      </div>
+    `;
     return;
   }
 
@@ -972,7 +1043,11 @@ function scrubClientText(str) {
   return String(str || '')
     .replace(/[A-Za-z]:\\Users\\[^\\\s"']+/gi, '~')
     .replace(/\/(?:Users|home)\/[^/\s"']+/gi, '~')
-    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,})\b/g, '[REDACTED]')
+    .replace(
+      /\b(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{12,})\b/g,
+      '[REDACTED]',
+    )
+    .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}\b/gi, 'Bearer [REDACTED]')
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]');
 }
 
@@ -1456,8 +1531,16 @@ function bindEvents() {
   });
   $('btnCopyMdBadge').addEventListener('click', async () => {
     const a = getFilteredAnalysis();
-    const md = `**TokenLens Efficiency Card** — Grade **${a.efficiency.grade}** (${a.efficiency.score}/100) · ${fmtTokens(a.totals.totalTokens)} tokens · ${Math.round(a.totals.cacheHitRate * 100)}% cached · **${a.efficiency.quotaExtensionMultiplier}× quota boost available** → https://github.com/DankOMaster/TokenLens`;
-    try { await navigator.clipboard.writeText(md); showToast('Copied privacy-safe summary'); } catch { showToast('Ready'); }
+    const topLeak = [...(a.diagnostics || [])].sort((x, y) => (y.estimatedTokensSaved || 0) - (x.estimatedTokensSaved || 0))[0];
+    const md = [
+      `### TokenLens Scorecard — Grade **${a.efficiency.grade}** (${a.efficiency.score}/100)`,
+      `- **Tokens:** ${fmtTokens(a.totals.totalTokens)} (${Math.round(a.totals.cacheHitRate * 100)}% cache hit) · **Est. Cost:** ${fmtUsd(a.totals.totalUsd)}`,
+      `- **Avoidable Waste:** -${Math.round(a.efficiency.potentialSavingsPct)}% → **${a.efficiency.quotaExtensionMultiplier}× longer quota**`,
+      ...(topLeak ? [`- **Biggest Leak:** ${topLeak.title} (-${fmtTokens(topLeak.estimatedTokensSaved)} tok)`] : []),
+      '',
+      '> Check yours locally (zero uploads): `npx @dankomaster/tokenlens share`',
+    ].join('\n');
+    try { await navigator.clipboard.writeText(md); showToast('Copied privacy-safe scorecard'); } catch { showToast('Ready'); }
   });
 
   $('btnCloseDialog').addEventListener('click', () => $('turnDialog').close());

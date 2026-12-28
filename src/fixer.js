@@ -49,7 +49,7 @@ export function generateFixArtifacts(analysis) {
   }
 
   const ignoreEntries = [
-    '# TokenLens Recommended Ignore Rules (.geminiignore / .claudeignore)',
+    '# TokenLens Recommended Ignore Rules (.claudeignore / .cursorignore / .geminiignore)',
     '# Prevents AI coding agents from ingesting giant generated files into context.',
     'node_modules/',
     'dist/',
@@ -70,9 +70,22 @@ export function generateFixArtifacts(analysis) {
     '*.db',
   ];
 
+  // Pick smart ignore targets based on detected providers (never forces .geminiignore on Claude-only users)
+  const detectedProviders = new Set((analysis.providers || []).map((p) => p.id));
+  const recommendedIgnoreFiles = [];
+  if (detectedProviders.has('claude-code')) recommendedIgnoreFiles.push('.claudeignore');
+  if (detectedProviders.has('cursor')) recommendedIgnoreFiles.push('.cursorignore');
+  if (detectedProviders.has('antigravity') || detectedProviders.has('gemini-cli')) {
+    recommendedIgnoreFiles.push('.geminiignore');
+  }
+  if (recommendedIgnoreFiles.length === 0) {
+    recommendedIgnoreFiles.push('.claudeignore', '.geminiignore');
+  }
+
   return {
     agentRulesMarkdown: rules.join('\n') + '\n',
     ignoreFileText: ignoreEntries.join('\n') + '\n',
     detectedCodes: [...codes],
+    recommendedIgnoreFiles,
   };
 }

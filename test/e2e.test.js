@@ -68,6 +68,9 @@ test('Browser E2E renders Overview, Safe View, and Prompt Lab on live server', a
     );
     assert.ok(overviewDom.includes('Your AI quota can last'), 'Overview hero should render');
     assert.ok(overviewDom.includes('$1.96'), 'Formatted USD cost should render');
+    assert.ok(overviewDom.includes('data-breakdown="heatmap"'), 'Heatmap toggle should render');
+    assert.ok(overviewDom.includes('id="btnHeroShare"'), 'Hero Share Card button should render');
+    assert.ok(overviewDom.includes('5h window:'), 'Active 5h window burn line should render');
 
     const { stdout: safeDom } = await execFileAsync(
       browser,

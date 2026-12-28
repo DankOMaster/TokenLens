@@ -233,6 +233,248 @@ export function renderShareCard(analysis, { markdown = false } = {}) {
   return lines.join('\n');
 }
 
+function formatDurationMin(mins) {
+  const m = Math.max(0, Math.round(mins || 0));
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  if (h <= 0) return `${rem}m`;
+  return `${h}h ${String(rem).padStart(2, '0')}m`;
+}
+
+function formatClockRange(startIso, endIso) {
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const day = `${s.getFullYear()}-${pad2(s.getMonth() + 1)}-${pad2(s.getDate())}`;
+  const t1 = `${pad2(s.getHours())}:${pad2(s.getMinutes())}`;
+  const t2 = `${pad2(e.getHours())}:${pad2(e.getMinutes())}`;
+  return `${day} ${t1}–${t2}`;
+}
+
+/**
+ * Render a daily / weekly / monthly usage table (drop-in style for CLI workflows).
+ */
+export function renderPeriodTable(rows, { granularity = 'daily', modeLabel = 'live', breakdown = false } = {}) {
+  const titleLabel = granularity[0].toUpperCase() + granularity.slice(1);
+  const periodCol = granularity === 'monthly' ? 'Month' : granularity === 'weekly' ? 'Week Of' : 'Date';
+  const lines = [];
+
+  lines.push('');
+  lines.push(`TokenLens — ${titleLabel} Usage (${modeLabel.toUpperCase()})`);
+  lines.push('═'.repeat(88));
+
+  if (!rows || rows.length === 0) {
+    lines.push('No usage recorded for this date range.');
+    lines.push('');
+    return lines.join('\n');
+  }
+
+  const header =
+    `  ${periodCol.padEnd(16)} ${'Turns'.padStart(6)} ${'Input'.padStart(9)} ${'Cache Rd'.padStart(10)} ${'Output'.padStart(9)} ${'Total'.padStart(10)} ${'Cache%'.padStart(7)} ${'Est. Cost'.padStart(10)}`;
+  lines.push(header);
+  lines.push('─'.repeat(88));
+
+  let totTurns = 0;
+  let totIn = 0;
+  let totCache = 0;
+  let totWrite = 0;
+  let totOut = 0;
+  let totAll = 0;
+  let totUsd = 0;
+
+  for (const r of rows) {
+    totTurns += r.turns;
+    totIn += r.inputTokens;
+    totCache += r.cacheReadTokens;
+    totWrite += r.cacheWriteTokens || 0;
+    totOut += r.outputTokens;
+    totAll += r.totalTokens;
+    totUsd += r.usd;
+
+    lines.push(
+      `  ${r.period.padEnd(16)} ${String(r.turns).padStart(6)} ${formatTokens(r.inputTokens).padStart(9)} ${formatTokens(r.cacheReadTokens).padStart(10)} ${formatTokens(r.outputTokens).padStart(9)} ${formatTokens(r.totalTokens).padStart(10)} ${`${Math.round((r.cacheHitRate || 0) * 100)}%`.padStart(7)} ${formatUsd(r.usd).padStart(10)}`,
+    );
+
+    if (breakdown && Array.isArray(r.breakdown)) {
+      for (const p of r.breakdown) {
+        const rawLabel = `  └ ${p.name}`;
+        const pName = (rawLabel.length > 16 ? rawLabel.slice(0, 15) + '…' : rawLabel).padEnd(16);
+        lines.push(
+          `  ${pName} ${String(p.turns).padStart(6)} ${formatTokens(p.inputTokens).padStart(9)} ${formatTokens(p.cacheReadTokens).padStart(10)} ${formatTokens(p.outputTokens).padStart(9)} ${formatTokens(p.totalTokens).padStart(10)} ${`${Math.round((p.cacheHitRate || 0) * 100)}%`.padStart(7)} ${formatUsd(p.usd).padStart(10)}`,
+        );
+      }
+    }
+  }
+
+  const totPrompt = totIn + totCache + totWrite;
+  const totCachePct = totPrompt > 0 ? Math.round((totCache / totPrompt) * 100) : 0;
+
+  lines.push('─'.repeat(88));
+  lines.push(
+    `  ${'TOTAL'.padEnd(16)} ${String(totTurns).padStart(6)} ${formatTokens(totIn).padStart(9)} ${formatTokens(totCache).padStart(10)} ${formatTokens(totOut).padStart(9)} ${formatTokens(totAll).padStart(10)} ${`${totCachePct}%`.padStart(7)} ${formatUsd(totUsd).padStart(10)}`,
+  );
+  lines.push('');
+  return lines.join('\n');
+}
+
+export function renderPeriodCsv(rows) {
+  const headers = ['Period', 'Sessions', 'Turns', 'InputTokens', 'CacheReadTokens', 'OutputTokens', 'TotalTokens', 'CacheHitPct', 'EstimatedUsd', 'QuotaUnits'];
+  const out = [headers.join(',')];
+  for (const r of rows || []) {
+    out.push(
+      [
+        r.period,
+        r.sessions,
+        r.turns,
+        r.inputTokens,
+        r.cacheReadTokens,
+        r.outputTokens,
+        r.totalTokens,
+        Math.round((r.cacheHitRate || 0) * 100),
+        r.usd,
+        r.quotaUnits,
+      ].join(','),
+    );
+  }
+  return out.join('\n') + '\n';
+}
+
+/**
+ * Render a ranked sessions table showing which chats/projects burned the most tokens.
+ */
+export function renderSessionsTable(analysis, { limit = 15, sort = 'tokens', modeLabel = 'live' } = {}) {
+  const compactThreshold = analysis.thresholds?.compactContextTokens || 60_000;
+  const sessions = [...(analysis.sessions || [])];
+  if (sort === 'cost' || sort === 'usd') {
+    sessions.sort((a, b) => (b.usd || 0) - (a.usd || 0));
+  } else if (sort === 'context' || sort === 'peak') {
+    sessions.sort((a, b) => (b.peakContextTokens || 0) - (a.peakContextTokens || 0));
+  } else {
+    sessions.sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0));
+  }
+
+  const shown = sessions.slice(0, Math.max(1, limit));
+  const lines = [];
+  lines.push('');
+  lines.push(`TokenLens — Top Sessions by ${sort} (${modeLabel.toUpperCase()})`);
+  lines.push('═'.repeat(96));
+
+  if (shown.length === 0) {
+    lines.push('No sessions found.');
+    lines.push('');
+    return lines.join('\n');
+  }
+
+  const clip = (str, w) => (str.length > w ? str.slice(0, w - 1) + '…' : str).padEnd(w);
+  lines.push(
+    `  ${'Tool'.padEnd(12)} ${'Project'.padEnd(18)} ${'Model'.padEnd(22)} ${'Turns'.padStart(5)} ${'Peak Ctx'.padStart(10)} ${'Total'.padStart(9)} ${'Cost'.padStart(8)} ${'Grade'.padStart(5)}`,
+  );
+  lines.push('─'.repeat(96));
+
+  for (const s of shown) {
+    const tool = clip(String(s.providerName || s.provider), 12);
+    const proj = clip(String(s.project || 'unknown'), 18);
+    const model = clip(String(s.primaryModel || 'Unknown'), 22);
+    const peakStr = `${formatTokens(s.peakContextTokens)}${s.peakContextTokens >= compactThreshold ? '!' : ''}`;
+    lines.push(
+      `  ${tool} ${proj} ${model} ${String(s.turnCount).padStart(5)} ${peakStr.padStart(10)} ${formatTokens(s.totalTokens).padStart(9)} ${formatUsd(s.usd).padStart(8)} ${String(s.grade).padStart(5)}`,
+    );
+  }
+
+  lines.push('─'.repeat(96));
+  lines.push(
+    `  Showing ${shown.length} of ${sessions.length} sessions · "!" marks sessions past ${formatTokens(compactThreshold)} context (run /compact)`,
+  );
+  lines.push('');
+  return lines.join('\n');
+}
+
+/**
+ * Render the 5-hour rolling quota block monitor & burn rate projection.
+ */
+export function renderBlocksReport(blockInfo, analysis, { modeLabel = 'live' } = {}) {
+  const active = blockInfo?.activeBlock;
+  const blocks = blockInfo?.blocks || [];
+  const compactThreshold = analysis?.thresholds?.compactContextTokens || 60_000;
+  const lines = [];
+
+  lines.push('');
+  lines.push(`TokenLens — ${blockInfo?.windowHours || 5}h Rolling Quota Windows (${modeLabel.toUpperCase()})`);
+  lines.push('═'.repeat(84));
+
+  if (active) {
+    const progressBar = bar((active.windowElapsedPct || 0) / 100, 26);
+    lines.push(`  ACTIVE WINDOW  ${formatClockRange(active.startedAt, active.endsAt)}  (${formatDurationMin(active.remainingMinutes)} until reset)`);
+    lines.push(`  Window Time    ${progressBar}  ${Math.round(active.windowElapsedPct)}% elapsed`);
+    lines.push(
+      `  Used So Far    ${formatTokens(active.totalTokens)} tok  (${Math.round(active.cacheHitRate * 100)}% cache) · ${formatUsd(active.usd)} · ${active.turns} turns`,
+    );
+    lines.push(
+      `  Burn Rate      ${formatTokens(active.tokensPerMinute)} tok/min · ${formatUsd(active.usdPerHour)}/hr  →  Projected 5h: ${formatTokens(active.projectedTokens)} (${formatUsd(active.projectedUsd)})`,
+    );
+    if (active.needsCompact) {
+      lines.push(
+        `  Warning        Peak context reached ${formatTokens(active.peakContextTokens)} (>= ${formatTokens(compactThreshold)}). Run /compact to slow burn.`,
+      );
+    }
+    lines.push('');
+  } else {
+    lines.push('  No active 5-hour window right now (most recent activity is older than 5 hours).');
+    lines.push('');
+  }
+
+  if (blocks.length > 0) {
+    lines.push('Recent 5-Hour Blocks');
+    lines.push('─'.repeat(84));
+    lines.push(
+      `  ${'Window'.padEnd(24)} ${'Status'.padEnd(8)} ${'Turns'.padStart(5)} ${'Total'.padStart(9)} ${'Peak Ctx'.padStart(9)} ${'Cache%'.padStart(7)} ${'Est. Cost'.padStart(10)}`,
+    );
+    for (const b of blocks.slice(-8).reverse()) {
+      const status = b.isActive ? 'ACTIVE' : 'closed';
+      lines.push(
+        `  ${formatClockRange(b.startedAt, b.endsAt).padEnd(24)} ${status.padEnd(8)} ${String(b.turns).padStart(5)} ${formatTokens(b.totalTokens).padStart(9)} ${formatTokens(b.peakContextTokens).padStart(9)} ${`${Math.round(b.cacheHitRate * 100)}%`.padStart(7)} ${formatUsd(b.usd).padStart(10)}`,
+      );
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Render an ultra-compact single-line status bar for Claude Code statusLine, tmux, or shell prompts.
+ */
+export function renderStatusLine(analysis, blockInfo) {
+  const active = blockInfo?.activeBlock;
+  const e = analysis.efficiency;
+  const t = analysis.totals;
+  const compactThreshold = analysis.thresholds?.compactContextTokens || 60_000;
+
+  if (!active && t.turns === 0) {
+    return 'TokenLens: idle (no local sessions yet)';
+  }
+
+  const label = active ? '5h' : 'total';
+  const tokens = active ? active.totalTokens : t.totalTokens;
+  const usd = active ? active.usd : t.totalUsd;
+  const cachePct = Math.round(((active ? active.cacheHitRate : t.cacheHitRate) || 0) * 100);
+  const peak = active ? active.peakContextTokens : t.peakContextTokens;
+
+  const parts = [
+    `TokenLens ${label}: ${formatTokens(tokens)} tok`,
+    formatUsd(usd),
+    `${cachePct}% cache`,
+    `Grade ${e.grade}`,
+  ];
+  if (active && active.remainingMinutes > 0) {
+    parts.push(`resets ${formatDurationMin(active.remainingMinutes)}`);
+  }
+  if (peak >= compactThreshold) {
+    parts.push(`/compact (${formatTokens(peak)} ctx)`);
+  }
+  return parts.join(' · ');
+}
+
 /**
  * Generate a self-contained static HTML dashboard snapshot with embedded data.
  */

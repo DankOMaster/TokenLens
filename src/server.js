@@ -130,10 +130,16 @@ export function createTokenLensServer(options = {}) {
     );
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
+    // Block DNS rebinding attacks (only allow loopback Host headers)
+    const hostHeader = String(req.headers.host || '');
+    if (hostHeader && !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(hostHeader)) {
+      return sendJson(res, 403, { error: 'Forbidden host header' });
+    }
+
     // Block cross-origin POSTs from external websites (localhost CSRF protection)
     if (req.method === 'POST') {
       const origin = req.headers.origin;
-      if (origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin)) {
+      if (origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(origin)) {
         return sendJson(res, 403, { error: 'Forbidden cross-origin request' });
       }
     }

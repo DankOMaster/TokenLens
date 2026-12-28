@@ -1,4 +1,4 @@
-export { loadConfig, getDefaultConfig, createSampleConfigText, PROVIDER_META } from './config.js';
+export { loadConfig, getDefaultConfig, getAppConfigBase, createSampleConfigText, PROVIDER_META } from './config.js';
 export { MODEL_CATALOG, resolveModelPricing, calculateTurnCost, formatModelLabel } from './pricing.js';
 export { scanAllSessions, clearParseCache } from './parsers/index.js';
 export { parseAntigravityTranscript, discoverAntigravityFiles } from './parsers/antigravity.js';
@@ -10,10 +10,26 @@ export { parseOpenCodeSession, discoverOpenCodeFiles } from './parsers/opencode.
 export { parseAiderHistory, discoverAiderFiles } from './parsers/aider.js';
 export { parseCursorSession, discoverCursorFiles } from './parsers/cursor.js';
 export { parseCustomJsonlFile } from './parsers/custom.js';
-export { analyzeUsage, simulateOptimization, scoreToGrade } from './analyzer.js';
+export {
+  analyzeUsage,
+  simulateOptimization,
+  scoreToGrade,
+  aggregateByPeriod,
+  computeRollingBlocks,
+  parseDateFilter,
+} from './analyzer.js';
 export { createDemoSessions, injectSimulatedTurn } from './demo.js';
 export { generateFixArtifacts } from './fixer.js';
 export { renderLiveTuiFrame } from './tui.js';
 export { sanitizePath, redactSensitiveText, sanitizePayload } from './privacy.js';
-export { renderCsvReport, renderShareCard, buildStaticHtmlReport } from './report.js';
+export {
+  renderCsvReport,
+  renderShareCard,
+  renderPeriodTable,
+  renderPeriodCsv,
+  renderSessionsTable,
+  renderBlocksReport,
+  renderStatusLine,
+  buildStaticHtmlReport,
+} from './report.js';
 export { handleMcpRequest, startMcpStdioServer } from './mcp.js';

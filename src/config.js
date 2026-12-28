@@ -86,13 +86,44 @@ export function expandHome(filePath) {
   return filePath;
 }
 
+export function getAppConfigBase(platform = process.platform, env = process.env, home = os.homedir()) {
+  if (platform === 'win32') return env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  if (platform === 'darwin') return path.join(home, 'Library', 'Application Support');
+  return env.XDG_CONFIG_HOME || path.join(home, '.config');
+}
+
 export function getDefaultConfig() {
   const home = os.homedir();
-  const appData = process.env.APPDATA || path.join(home, 'Library', 'Application Support');
-  const clineTasksDirs = [
-    path.join(appData, 'Code', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'tasks'),
-    path.join(appData, 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'tasks'),
+  const configBase = getAppConfigBase(process.platform, process.env, home);
+  const xdgData = process.env.XDG_DATA_HOME || path.join(home, '.local', 'share');
+
+  const editors = ['Code', 'Code - Insiders', 'Cursor', 'Windsurf', 'VSCodium'];
+  const extensionIds = [
+    'saoudrizwan.claude-dev', // Cline
+    'rooveterinaryinc.roo-cline', // Roo Code
+    'kilocode.kilo-code', // Kilo Code
   ];
+  const clineTasksDirs = [];
+  for (const editor of editors) {
+    for (const extId of extensionIds) {
+      clineTasksDirs.push(path.join(configBase, editor, 'User', 'globalStorage', extId, 'tasks'));
+    }
+  }
+
+  const claudePaths = [];
+  if (process.env.CLAUDE_CONFIG_DIR) {
+    claudePaths.push(path.join(expandHome(process.env.CLAUDE_CONFIG_DIR), 'projects'));
+  }
+  claudePaths.push(
+    path.join(home, '.claude', 'projects'),
+    path.join(home, '.config', 'claude', 'projects'),
+  );
+
+  const openCodePaths = [path.join(xdgData, 'opencode', 'storage', 'message')];
+  if (process.env.LOCALAPPDATA) {
+    openCodePaths.push(path.join(process.env.LOCALAPPDATA, 'opencode', 'storage', 'message'));
+  }
+
   return {
     providers: {
       antigravity: {
@@ -105,7 +136,7 @@ export function getDefaultConfig() {
       },
       'claude-code': {
         enabled: true,
-        paths: [path.join(home, '.claude', 'projects')],
+        paths: claudePaths,
       },
       codex: {
         enabled: true,
@@ -120,7 +151,7 @@ export function getDefaultConfig() {
       },
       opencode: {
         enabled: true,
-        paths: [path.join(home, '.local', 'share', 'opencode', 'storage', 'message')],
+        paths: openCodePaths,
       },
       aider: {
         enabled: true,

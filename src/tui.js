@@ -39,8 +39,19 @@ export function renderLiveTuiFrame(analysis, mode = 'live') {
       `Cost: ${c('bold', formatUsd(t.totalUsd))}  ` +
       `Cache Hit: ${c(cachePct >= 70 ? 'green' : 'yellow', `${cachePct}%`)}  ` +
       `Score: ${c(gradeColor, `${e.score}/100 (${e.grade})`)}  ` +
-      `Save: ${c('green', `-${e.potentialSavingsPct}% (${e.quotaExtensionMultiplier}x quota)`)}`,
+      `Save: ${c('green', `-${Math.round(e.potentialSavingsPct || 0)}% (${e.quotaExtensionMultiplier}x quota)`)}`,
   );
+
+  const active5h = analysis.rolling5h?.activeBlock;
+  if (active5h) {
+    const remH = Math.floor(active5h.remainingMinutes / 60);
+    const remM = String(active5h.remainingMinutes % 60).padStart(2, '0');
+    lines.push(
+      `${c('cyan', '5h Window:')} ${formatTokens(active5h.totalTokens)} tok (${formatUsd(active5h.usd)})  ` +
+        `Burn: ${c('yellow', `${formatTokens(active5h.tokensPerMinute)}/min`)} (${formatUsd(active5h.usdPerHour)}/hr)  ` +
+        `Resets: ${c('bold', `${remH}h ${remM}m`)}`,
+    );
+  }
   lines.push('');
 
   lines.push(c('bold', 'Providers'));

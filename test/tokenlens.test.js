@@ -17,10 +17,13 @@ import {
   clearParseCache,
   analyzeUsage,
   simulateOptimization,
+  aggregateByPeriod,
+  computeRollingBlocks,
   createDemoSessions,
   injectSimulatedTurn,
   resolveModelPricing,
   getDefaultConfig,
+  getAppConfigBase,
   generateFixArtifacts,
   renderLiveTuiFrame,
   sanitizePath,
@@ -28,6 +31,11 @@ import {
   sanitizePayload,
   renderCsvReport,
   renderShareCard,
+  renderPeriodTable,
+  renderPeriodCsv,
+  renderSessionsTable,
+  renderBlocksReport,
+  renderStatusLine,
   handleMcpRequest,
 } from '../src/index.js';
 import { createTokenLensServer } from '../src/server.js';
@@ -407,6 +415,105 @@ test('privacy helpers scrub OS home directories, emails, API keys, and prompt te
   assert.ok(redacted.analysis.sessions[0].project.startsWith('project-'));
 });
 
+test('resolveModelPricing maps 2025-2026 Antigravity, Gemini, Claude, Codex, and OpenCode models accurately', () => {
+  assert.equal(resolveModelPricing('claude-opus-4-6-20260217').inputPer1M, 5.0);
+  assert.equal(resolveModelPricing('claude-opus-4-6-20260217').outputPer1M, 25.0);
+  assert.equal(resolveModelPricing('claude-opus-4-5').inputPer1M, 5.0);
+  assert.equal(resolveModelPricing('claude-opus-4').inputPer1M, 15.0);
+  assert.equal(resolveModelPricing('anthropic/claude-sonnet-4-6').inputPer1M, 3.0);
+  assert.equal(resolveModelPricing('gemini-3.1-pro').inputPer1M, 2.0);
+  assert.equal(resolveModelPricing('gemini-3-flash').inputPer1M, 0.5);
+  assert.equal(resolveModelPricing('gpt-5.3-codex').inputPer1M, 1.75);
+  assert.equal(resolveModelPricing('gpt-4.1').inputPer1M, 2.0);
+  assert.equal(resolveModelPricing('openrouter/deepseek/deepseek-r1').inputPer1M, 0.55);
+  assert.equal(resolveModelPricing('qwen3-coder').inputPer1M, 0.3);
+  assert.equal(resolveModelPricing('grok-code-fast').inputPer1M, 0.2);
+
+  // Cross-platform OS app config paths (Linux uses XDG ~/.config, not macOS Library)
+  assert.equal(getAppConfigBase('linux', {}, '/home/dev'), path.join('/home/dev', '.config'));
+  assert.equal(getAppConfigBase('linux', { XDG_CONFIG_HOME: '/custom/cfg' }, '/home/dev'), '/custom/cfg');
+  assert.equal(getAppConfigBase('darwin', {}, '/Users/dev'), path.join('/Users/dev', 'Library', 'Application Support'));
+  assert.equal(getAppConfigBase('win32', { APPDATA: 'C:\\Users\\dev\\AppData\\Roaming' }, 'C:\\Users\\dev'), 'C:\\Users\\dev\\AppData\\Roaming');
+
+  // Smart cross-tool ignore targets
+  const claudeOnly = generateFixArtifacts({ providers: [{ id: 'claude-code' }], diagnostics: [] });
+  assert.deepEqual(claudeOnly.recommendedIgnoreFiles, ['.claudeignore']);
+  const cursorOnly = generateFixArtifacts({ providers: [{ id: 'cursor' }], diagnostics: [] });
+  assert.deepEqual(cursorOnly.recommendedIgnoreFiles, ['.cursorignore']);
+});
+
+test('daily/weekly/monthly aggregation, sessions table, 5h rolling blocks, and statusline work cleanly', () => {
+  const fixedNow = Date.parse('2026-12-27T21:00:00Z');
+  const sessions = createDemoSessions(fixedNow);
+  const analysis = analyzeUsage(sessions, { nowMs: fixedNow });
+
+  // Daily / weekly / monthly
+  const daily = aggregateByPeriod(analysis, { granularity: 'daily' });
+  assert.ok(daily.length >= 1);
+  assert.equal(
+    daily.reduce((sum, r) => sum + r.turns, 0),
+    analysis.totals.turns,
+  );
+  const dailyText = renderPeriodTable(daily, { granularity: 'daily', breakdown: true, modeLabel: 'demo' });
+  assert.ok(dailyText.includes('TOTAL'));
+  assert.ok(dailyText.includes('Antigravity'));
+  const dailyCsv = renderPeriodCsv(daily);
+  assert.ok(dailyCsv.startsWith('Period,Sessions,Turns,'));
+
+  const weekly = aggregateByPeriod(analysis, { granularity: 'weekly' });
+  const monthly = aggregateByPeriod(analysis, { granularity: 'monthly' });
+  assert.ok(weekly.length >= 1);
+  assert.ok(monthly.length >= 1);
+
+  // Date range filter excludes out-of-range dates
+  const emptyFiltered = aggregateByPeriod(analysis, { granularity: 'daily', since: '2099-01-01' });
+  assert.equal(emptyFiltered.length, 0);
+
+  // Sessions table
+  const sessText = renderSessionsTable(analysis, { sort: 'context', limit: 3, modeLabel: 'demo' });
+  assert.ok(sessText.includes('Showing 3 of'));
+  assert.ok(sessText.includes('!'));
+
+  // 5h rolling blocks & live burn rate
+  const blockInfo = computeRollingBlocks(analysis, { windowHours: 5, nowMs: fixedNow });
+  assert.ok(blockInfo.activeBlock, 'recent demo turns should fall inside an active 5h block');
+  assert.ok(blockInfo.activeBlock.tokensPerMinute > 0);
+  assert.ok(blockInfo.activeBlock.remainingMinutes > 0);
+  const blocksText = renderBlocksReport(blockInfo, analysis, { modeLabel: 'demo' });
+  assert.ok(blocksText.includes('ACTIVE WINDOW'));
+  assert.ok(blocksText.includes('Burn Rate'));
+
+  // Single-line statusline
+  const sl = renderStatusLine(analysis, blockInfo);
+  assert.ok(!sl.includes('\n'), 'statusline must be a single line');
+  assert.ok(sl.includes('TokenLens 5h:'));
+  assert.ok(sl.includes('/compact'));
+
+  // CLI argument parsing for new flags
+  const parsed = parseArgs([
+    'node',
+    'tokenlens',
+    'daily',
+    '--since',
+    '2026-12-01',
+    '--until',
+    '2026-12-31',
+    '--breakdown',
+    '--limit',
+    '10',
+    '--sort',
+    'cost',
+    '--live',
+  ]);
+  assert.equal(parsed.command, 'daily');
+  assert.equal(parsed.flags.since, '2026-12-01');
+  assert.equal(parsed.flags.until, '2026-12-31');
+  assert.equal(parsed.flags.breakdown, true);
+  assert.equal(parsed.flags.limit, 10);
+  assert.equal(parsed.flags.sort, 'cost');
+  assert.equal(parsed.flags.live, true);
+});
+
 test('renderShareCard produces privacy-safe box and markdown scorecards', () => {
   const sessions = createDemoSessions();
   sessions[0].project = 'super-secret-client-repo';
@@ -464,6 +571,21 @@ test('HTTP server serves snapshot, health, and live simulation endpoints', async
       body: JSON.stringify({ mode: 'live' }),
     });
     assert.equal(csrfRes.status, 403);
+
+    // DNS rebinding Host header must be rejected
+    const httpMod = await import('node:http');
+    const rebindStatus = await new Promise((resolve, reject) => {
+      const req = httpMod.request(
+        { host: '127.0.0.1', port, path: '/api/snapshot', headers: { Host: 'evil.example:4318' } },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(rebindStatus, 403);
 
     // Path traversal outside ui/ must be rejected
     const travRes = await fetch(`http://127.0.0.1:${port}/..%2Fpackage.json`);
