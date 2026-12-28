@@ -75,6 +75,49 @@ export function renderTerminalSummary(analysis, modeLabel = 'live') {
   return lines.join('\n');
 }
 
+/**
+ * Render a full diagnostic audit listing all detected waste rules (TL001-TL007),
+ * concrete session examples, and exact commands to fix each leak.
+ */
+export function renderAuditReport(analysis, modeLabel = 'live') {
+  const t = analysis.totals;
+  const e = analysis.efficiency;
+  const diags = analysis.diagnostics || [];
+  const lines = [];
+
+  lines.push('');
+  lines.push(`TokenLens — Full Waste Audit (${modeLabel.toUpperCase()})`);
+  lines.push('═'.repeat(72));
+  lines.push(
+    `Score: ${e.score}/100 (Grade ${e.grade})   Findings: ${diags.length}   Avoidable: -${e.potentialSavingsPct}% (${formatTokens(e.potentialTokensSaved)} tok / ${formatUsd(e.potentialUsdSaved)})`,
+  );
+  lines.push(`Scope: ${t.sessions} sessions · ${t.turns} turns · ${formatTokens(t.totalTokens)} total tokens`);
+  lines.push('');
+
+  if (diags.length === 0) {
+    lines.push('No waste patterns detected — your sessions are lean and well-cached.');
+    lines.push('');
+    return lines.join('\n');
+  }
+
+  for (const d of diags) {
+    lines.push(
+      `[${d.code}] (${String(d.severity || 'medium').toUpperCase()}) ${d.title}`,
+    );
+    lines.push(
+      `  Impact:  Save ~${formatTokens(d.estimatedTokensSaved)} tok (${formatUsd(d.estimatedUsdSaved)}) across ${d.affectedTurns} turns in ${d.affectedSessions} session(s)`,
+    );
+    lines.push(`  Fix:     ${d.fix}`);
+    if (d.command) lines.push(`  Action:  ${d.command}`);
+    if (Array.isArray(d.examples) && d.examples.length > 0) {
+      lines.push(`  Seen in: ${d.examples.join(' | ')}`);
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
 export function renderMarkdownSummary(analysis) {
   const t = analysis.totals;
   const e = analysis.efficiency;
@@ -131,7 +174,10 @@ export function renderCsvReport(analysis) {
     'UpdatedAt',
   ];
   const csvEsc = (val) => {
-    const s = String(val ?? '');
+    let s = String(val ?? '');
+    if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = [headers.join(',')];
@@ -483,7 +529,11 @@ export function buildStaticHtmlReport(payload) {
   const css = fs.readFileSync(path.join(UI_DIR, 'styles.css'), 'utf8');
   const js = fs.readFileSync(path.join(UI_DIR, 'app.js'), 'utf8');
 
-  const safeJson = JSON.stringify(payload).replace(/<\/script/gi, '<\\/script');
+  // Escape '<' and line separators so untrusted prompts can never break out of <script>
+  const safeJson = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 
   return html
     .replace('<link rel="stylesheet" href="/styles.css" />', () => `<style>\n${css}\n</style>`)

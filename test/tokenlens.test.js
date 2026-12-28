@@ -30,6 +30,7 @@ import {
   redactSensitiveText,
   sanitizePayload,
   renderCsvReport,
+  renderAuditReport,
   renderShareCard,
   renderPeriodTable,
   renderPeriodCsv,
@@ -37,6 +38,8 @@ import {
   renderBlocksReport,
   renderStatusLine,
   handleMcpRequest,
+  parseDateFilter,
+  loadConfig,
 } from '../src/index.js';
 import { createTokenLensServer } from '../src/server.js';
 import { listenWithFallback, parseArgs } from '../src/cli.js';
@@ -274,16 +277,25 @@ test('renderCsvReport, handleMcpRequest, parseArgs --port 0, listenWithFallback,
   assert.ok(csv.startsWith('Provider,Project,PrimaryModel,'));
   assert.equal(csv.trim().split('\n').length, sessions.length + 1);
 
-  // MCP JSON-RPC protocol
+  // MCP JSON-RPC protocol (v2 with 7 tools + ping)
   const initReply = handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }, getDefaultConfig());
   assert.equal(initReply.result.serverInfo.name, 'tokenlens');
+  const pingReply = handleMcpRequest({ jsonrpc: '2.0', id: 'p1', method: 'ping' }, getDefaultConfig());
+  assert.deepEqual(pingReply.result, {});
   const toolsReply = handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, getDefaultConfig());
-  assert.equal(toolsReply.result.tools.length, 4);
+  assert.equal(toolsReply.result.tools.length, 7);
   const sumReply = handleMcpRequest({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'tokenlens_summary', arguments: { demo: true } } }, getDefaultConfig());
   const sumJson = JSON.parse(sumReply.result.content[0].text);
   assert.equal(sumJson.sessions, 5);
+  assert.ok(sumJson.active5hBlock);
   const checkReply = handleMcpRequest({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'tokenlens_check_session', arguments: { demo: true } } }, getDefaultConfig());
   assert.ok(JSON.parse(checkReply.result.content[0].text).advice);
+  const blocksReply = handleMcpRequest({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'tokenlens_blocks', arguments: { demo: true } } }, getDefaultConfig());
+  assert.ok(JSON.parse(blocksReply.result.content[0].text).activeBlock);
+  const dailyReply = handleMcpRequest({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'tokenlens_daily', arguments: { demo: true, granularity: 'daily' } } }, getDefaultConfig());
+  assert.ok(JSON.parse(dailyReply.result.content[0].text).periods.length >= 1);
+  const sessReply = handleMcpRequest({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'tokenlens_sessions', arguments: { demo: true, sort: 'context', limit: 3 } } }, getDefaultConfig());
+  assert.equal(JSON.parse(sessReply.result.content[0].text).sessions.length, 3);
 
   // CLI --port 0 honored
   assert.equal(parseArgs(['node', 'tokenlens', 'ui', '--port', '0']).flags.port, 0);
@@ -604,7 +616,142 @@ test('HTTP server serves snapshot, health, and live simulation endpoints', async
     assert.equal(simRes.status, 200);
     const after = await simRes.json();
     assert.equal(after.analysis.totals.turns, initialTurns + 1);
+
+    // Sec-Fetch-Site cross-site POST rejected with 403
+    const secFetchRes = await fetch(`http://127.0.0.1:${port}/api/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+      body: JSON.stringify({ mode: 'live' }),
+    });
+    assert.equal(secFetchRes.status, 403);
+
+    // Malformed JSON POST rejected with 400
+    const badJsonRes = await fetch(`http://127.0.0.1:${port}/api/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json',
+    });
+    assert.equal(badJsonRes.status, 400);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('regression tests for parser edge cases, directory cache invalidation, pricing, privacy, and CSV hardening', () => {
+  // 1. Claude Code streaming rows keep max final output_tokens rather than partial first row
+  const ccStream = [
+    JSON.stringify({ type: 'user', sessionId: 's1', message: { content: 'Refactor auth' } }),
+    JSON.stringify({
+      type: 'assistant',
+      sessionId: 's1',
+      timestamp: '2026-12-27T18:00:01Z',
+      message: { id: 'm_stream', model: 'claude-sonnet-4-6', content: [{ type: 'thinking', thinking: 'hmm' }], usage: { input_tokens: 1000, cache_read_input_tokens: 20000, output_tokens: 4 } },
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      sessionId: 's1',
+      timestamp: '2026-12-27T18:00:05Z',
+      message: { id: 'm_stream', model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Done!' }], usage: { input_tokens: 1000, cache_read_input_tokens: 20000, output_tokens: 1840 } },
+    }),
+  ].join('\n');
+  const ccParsed = parseClaudeCodeTranscript('/home/u/.claude/projects/app/s1.jsonl', ccStream);
+  assert.equal(ccParsed.turns.length, 1);
+  assert.equal(ccParsed.turns[0].outputTokens, 1840);
+
+  // 2. Antigravity resolves real repo name past generic container folders ("github") & empty-prompt continuation isUserTurn=false
+  const agyNested = [
+    JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-helium', input_tokens: 5000, output_tokens: 200, tool_calls: [{ name: 'read_file', args: { Path: 'C:\\Users\\Dev\\workspace\\github\\my-demo-app\\src\\cli.js' } }] }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-helium', input_tokens: 1000, cache_read_tokens: 5000, output_tokens: 150 }),
+  ].join('\n');
+  const agyParsed = parseAntigravityTranscript('/home/u/.gemini/antigravity/brain/conv-nested/.system_generated/logs/transcript.jsonl', agyNested);
+  assert.equal(agyParsed.project, 'my-demo-app');
+  assert.equal(agyParsed.turns[0].isUserTurn, true);
+  assert.equal(agyParsed.turns[1].isUserTurn, false);
+
+  // 3. Cline & OpenCode handle ISO timestamps without RangeError; OpenCode parses .jsonl files from disk; directory cache busts on inner file edits
+  const clineIso = JSON.stringify([
+    { say: 'task', text: 'Fix bug', ts: '2026-12-27T18:00:00Z' },
+    { say: 'api_req_started', ts: '2026-12-27T18:00:05Z', text: JSON.stringify({ tokensIn: 2000, tokensOut: 300, model: 'claude-sonnet-4' }) },
+  ]);
+  const clineParsed = parseClineTask('/tasks/t1/ui_messages.json', clineIso);
+  assert.ok(clineParsed && clineParsed.turns[0].timestamp.startsWith('2026-12-27'));
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokenlens-reg-'));
+  try {
+    const ocJsonlPath = path.join(tmpDir, 'sess.jsonl');
+    fs.writeFileSync(
+      ocJsonlPath,
+      [
+        JSON.stringify({ role: 'user', content: 'Add tests' }),
+        JSON.stringify({ id: 'm1', role: 'assistant', modelID: 'deepseek-chat', time: { created: '2026-12-27T19:00:00Z' }, tokens: { input: 1500, output: 250 } }),
+      ].join('\n'),
+    );
+    const ocFile = parseOpenCodeSession(ocJsonlPath);
+    assert.ok(ocFile && ocFile.turns.length === 1);
+
+    // OpenCode directory cache invalidation on existing file edit
+    const sessDir = path.join(tmpDir, 'oc-dir');
+    fs.mkdirSync(sessDir);
+    const msgFile = path.join(sessDir, 'msg1.json');
+    fs.writeFileSync(msgFile, JSON.stringify({ id: 'm1', role: 'assistant', tokens: { input: 1000, output: 100 } }));
+    const ocCfg = { providers: { opencode: { enabled: true, paths: [tmpDir] } }, customSources: [] };
+    clearParseCache();
+    const scan1 = scanAllSessions(ocCfg, { providers: ['opencode'] });
+    const dirSess1 = scan1.sessions.find((s) => s.rawId === 'oc-dir');
+    assert.equal(dirSess1.turns[0].inputTokens, 1000);
+    // Modify existing file inside sessDir (changes size + mtime)
+    fs.writeFileSync(msgFile, JSON.stringify({ id: 'm1', role: 'assistant', tokens: { input: 9999, output: 500 }, summary: { title: 'Updated' } }));
+    const scan2 = scanAllSessions(ocCfg, { providers: ['opencode'] });
+    const dirSess2 = scan2.sessions.find((s) => s.rawId === 'oc-dir');
+    assert.equal(dirSess2.turns[0].inputTokens, 9999);
+
+    // Invalid JSON config returns configError cleanly
+    const badCfgPath = path.join(tmpDir, 'bad.config.json');
+    fs.writeFileSync(badCfgPath, '{ bad json');
+    const badRes = loadConfig(tmpDir, badCfgPath);
+    assert.ok(badRes.configError);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 4. Aider handles millions (m), commas, and cache write
+  const aiderBig = [
+    '# aider chat started at 2026-12-27 12:00:00',
+    '#### Huge refactor',
+    '> Tokens: 1.2m sent, 800k cache hit, 12k cache write, 1,500 received. Cost: $0.90 message',
+  ].join('\n');
+  const aiderParsed = parseAiderHistory('/repos/monorepo/.aider.chat.history.md', aiderBig);
+  assert.ok(aiderParsed);
+  assert.equal(aiderParsed.turns[0].inputTokens, 400_000);
+  assert.equal(aiderParsed.turns[0].cacheReadTokens, 800_000);
+  assert.equal(aiderParsed.turns[0].cacheWriteTokens, 12_000);
+  assert.equal(aiderParsed.turns[0].outputTokens, 1500);
+
+  // 5. Cursor parses pretty-printed JSON object with messages array
+  const cursorPretty = JSON.stringify({
+    messages: [
+      { role: 'user', content: 'Fix layout' },
+      { role: 'assistant', model: 'claude-sonnet-4', usage: { inputTokens: 2500, outputTokens: 400 } },
+    ],
+  }, null, 2);
+  const cursorParsed = parseCursorSession('/home/u/.cursor/sessions/pretty.json', cursorPretty);
+  assert.ok(cursorParsed && cursorParsed.turns.length === 1);
+
+  // 6. Pricing for o3-mini, gemini-4-helium, gpt-5.4 & strict parseDateFilter
+  assert.equal(resolveModelPricing('o3-mini').inputPer1M, 1.1);
+  assert.equal(resolveModelPricing('gemini-4-helium').tier, 'balanced');
+  assert.equal(resolveModelPricing('gpt-5.4').tier, 'flagship');
+  assert.equal(parseDateFilter('2026-02-30'), null);
+  assert.ok(parseDateFilter('2026-02-28') !== null);
+
+  // 7. Privacy with spaces in Windows username + CSV formula escaping + full audit report
+  const scrubbedSpace = redactSensitiveText('Error in C:\\Users\\John Doe\\repos\\secret.js');
+  assert.ok(!scrubbedSpace.includes('John Doe'));
+  const demoAnalysis = analyzeUsage(createDemoSessions());
+  demoAnalysis.sessions[0].project = '=HYPERLINK("http://evil")';
+  const safeCsv = renderCsvReport(demoAnalysis);
+  assert.ok(safeCsv.includes("'=HYPERLINK("));
+  const auditTxt = renderAuditReport(demoAnalysis, 'demo');
+  assert.ok(auditTxt.includes('Full Waste Audit'));
+  assert.ok(auditTxt.includes('Seen in:'));
 });

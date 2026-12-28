@@ -16,6 +16,7 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
 
   const turns = [];
   const messageIndex = new Map();
+  let lastTurnPrompt = null;
 
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -77,10 +78,20 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
         }
       }
 
+      const inputTokens = Math.max(0, Number(usage.input_tokens) || 0);
+      const cacheReadTokens = Math.max(0, Number(usage.cache_read_input_tokens) || 0);
+      const cacheWriteTokens = Math.max(0, Number(usage.cache_creation_input_tokens) || 0);
+      const outputTokens = Math.max(0, Number(usage.output_tokens) || 0);
+
       if (messageIndex.has(msgId)) {
-        // Same API response split across multiple JSONL rows: merge tools/thinking, NEVER double-count tokens.
+        // Same API response split across multiple JSONL rows: merge tools/thinking and take max usage (final streaming snapshot), NEVER double-count.
         const existing = turns[messageIndex.get(msgId)];
         if (toolCalls.length > 0) existing.toolCalls.push(...toolCalls);
+        existing.inputTokens = Math.max(existing.inputTokens, inputTokens);
+        existing.cacheReadTokens = Math.max(existing.cacheReadTokens, cacheReadTokens);
+        existing.cacheWriteTokens = Math.max(existing.cacheWriteTokens, cacheWriteTokens);
+        existing.outputTokens = Math.max(existing.outputTokens, outputTokens);
+        existing.contextTokens = existing.inputTokens + existing.cacheReadTokens + existing.cacheWriteTokens;
         if (thinkingChars > 0) {
           const est = Math.min(Math.round(existing.outputTokens * 0.85), Math.ceil(thinkingChars / 4));
           existing.thinkingTokens = Math.max(existing.thinkingTokens, est);
@@ -88,17 +99,15 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
         continue;
       }
 
-      const inputTokens = Math.max(0, Number(usage.input_tokens) || 0);
-      const cacheReadTokens = Math.max(0, Number(usage.cache_read_input_tokens) || 0);
-      const cacheWriteTokens = Math.max(0, Number(usage.cache_creation_input_tokens) || 0);
-      const outputTokens = Math.max(0, Number(usage.output_tokens) || 0);
-
       if (inputTokens === 0 && cacheReadTokens === 0 && cacheWriteTokens === 0 && outputTokens === 0) {
         continue;
       }
 
       const thinkingTokens =
         thinkingChars > 0 ? Math.min(Math.round(outputTokens * 0.85), Math.ceil(thinkingChars / 4)) : 0;
+
+      const isUserTurn = turns.length === 0 || (Boolean(currentPrompt) && currentPrompt !== lastTurnPrompt);
+      lastTurnPrompt = currentPrompt;
 
       const turn = {
         id: `${sessionId}:${msgId}`,
@@ -115,7 +124,7 @@ export function parseClaudeCodeTranscript(filePath, contentOverride = null) {
         contextTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
         toolCalls,
         toolOutputBytes: 0,
-        isUserTurn: turns.length === 0 || turns[turns.length - 1].prompt !== currentPrompt,
+        isUserTurn,
       };
 
       messageIndex.set(msgId, turns.length);

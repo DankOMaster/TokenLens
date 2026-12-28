@@ -38,9 +38,12 @@ export function createTokenLensServer(options = {}) {
     const days = queryParams.days ? Number(queryParams.days) : options.days;
 
     if (mode === 'demo') {
-      const filtered = providerFilter.length > 0
-        ? demoSessions.filter((s) => providerFilter.includes(s.provider))
-        : demoSessions;
+      const cutoffMs = typeof days === 'number' && days > 0 ? Date.now() - days * 86_400_000 : null;
+      const filtered = demoSessions.filter((s) => {
+        if (providerFilter.length > 0 && !providerFilter.includes(s.provider)) return false;
+        if (cutoffMs && Date.parse(s.updatedAt) < cutoffMs) return false;
+        return true;
+      });
       const analysis = analyzeUsage(filtered, {
         pricingOverrides: config.pricingOverrides,
         thresholds: config.thresholds,
@@ -91,9 +94,9 @@ export function createTokenLensServer(options = {}) {
 
   let lastSignature = '';
 
-  function broadcastUpdate(reason = 'update') {
+  function broadcastUpdate(reason = 'update', prebuiltPayload = null) {
     if (sseClients.size === 0) return;
-    const payload = buildPayload();
+    const payload = prebuiltPayload || buildPayload();
     const sig = `${payload.mode}:${payload.analysis.totals.turns}:${payload.analysis.totals.totalTokens}`;
     if (reason === 'poll' && sig === lastSignature) return;
     lastSignature = sig;
@@ -139,6 +142,10 @@ export function createTokenLensServer(options = {}) {
     // Block cross-origin POSTs from external websites (localhost CSRF protection)
     if (req.method === 'POST') {
       const origin = req.headers.origin;
+      const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+      if (fetchSite === 'cross-site') {
+        return sendJson(res, 403, { error: 'Forbidden cross-site request' });
+      }
       if (origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(origin)) {
         return sendJson(res, 403, { error: 'Forbidden cross-origin request' });
       }
@@ -185,20 +192,25 @@ export function createTokenLensServer(options = {}) {
     }
 
     if (pathname === '/api/mode' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      if (body === null) return sendJson(res, 413, { error: 'Payload too large' });
+      const parsed = await readJsonBody(req);
+      if (parsed.error === 'too_large') return sendJson(res, 413, { error: 'Payload too large' });
+      if (parsed.error === 'invalid_json') return sendJson(res, 400, { error: 'Invalid JSON body' });
+      const body = parsed.data;
       if (body.mode === 'demo' || body.mode === 'live') {
         mode = body.mode;
         options._autoFallback = false;
-        broadcastUpdate('mode-change');
-        return sendJson(res, 200, buildPayload());
+        const payload = buildPayload();
+        broadcastUpdate('mode-change', payload);
+        return sendJson(res, 200, payload);
       }
       return sendJson(res, 400, { error: 'mode must be "live" or "demo"' });
     }
 
     if (pathname === '/api/simulate' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      if (body === null) return sendJson(res, 413, { error: 'Payload too large' });
+      const parsed = await readJsonBody(req);
+      if (parsed.error === 'too_large') return sendJson(res, 413, { error: 'Payload too large' });
+      if (parsed.error === 'invalid_json') return sendJson(res, 400, { error: 'Invalid JSON body' });
+      const body = parsed.data;
       if (mode !== 'demo') {
         mode = 'demo';
       }
@@ -208,7 +220,7 @@ export function createTokenLensServer(options = {}) {
         injectSimulatedTurn(demoSessions, body.preset || 'snowball');
       }
       const payload = buildPayload();
-      broadcastUpdate('simulated-turn');
+      broadcastUpdate('simulated-turn', payload);
       return sendJson(res, 200, payload);
     }
 
@@ -249,23 +261,30 @@ function sendJson(res, status, data) {
 
 function readJsonBody(req) {
   return new Promise((resolve) => {
-    let raw = '';
+    const chunks = [];
+    let totalBytes = 0;
     let tooLarge = false;
     req.on('data', (chunk) => {
       if (tooLarge) return;
-      raw += chunk;
-      if (raw.length > 64_000) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > 64_000) {
         tooLarge = true;
+        chunks.length = 0;
+        return;
       }
+      chunks.push(buf);
     });
     req.on('end', () => {
-      if (tooLarge) return resolve(null);
+      if (tooLarge) return resolve({ error: 'too_large', data: null });
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) return resolve({ error: null, data: {} });
       try {
-        resolve(raw ? JSON.parse(raw) : {});
+        resolve({ error: null, data: JSON.parse(raw) });
       } catch {
-        resolve({});
+        resolve({ error: 'invalid_json', data: null });
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', () => resolve({ error: 'invalid_json', data: null }));
   });
 }

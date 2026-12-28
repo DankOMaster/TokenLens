@@ -16,14 +16,45 @@ export function clearParseCache() {
   parseCache.clear();
 }
 
-function parseWithCache(cacheKey, filePath, parserFn) {
+function buildFileStamp(filePath) {
   let stat;
   try {
     stat = fs.statSync(filePath);
   } catch {
     return null;
   }
-  const stamp = stat.isDirectory() ? `dir:${stat.mtimeMs}` : `${stat.mtimeMs}:${stat.size}`;
+  if (!stat.isDirectory()) {
+    return `${stat.mtimeMs}:${stat.size}`;
+  }
+  // Include child file mtimes/sizes so edits to existing files inside a session directory bust cache
+  try {
+    const entries = fs.readdirSync(filePath, { withFileTypes: true });
+    let maxMtime = stat.mtimeMs;
+    let totalSize = 0;
+    let count = 0;
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      try {
+        const st = fs.statSync(`${filePath}/${entry.name}`);
+        count++;
+        totalSize += st.size;
+        if (st.mtimeMs > maxMtime) maxMtime = st.mtimeMs;
+      } catch {
+        // ignore transient file
+      }
+    }
+    return `dir:${count}:${maxMtime}:${totalSize}`;
+  } catch {
+    return `dir:${stat.mtimeMs}`;
+  }
+}
+
+function parseWithCache(cacheKey, filePath, parserFn) {
+  const stamp = buildFileStamp(filePath);
+  if (!stamp) {
+    parseCache.delete(cacheKey);
+    return null;
+  }
   const cached = parseCache.get(cacheKey);
   if (cached && cached.stamp === stamp) {
     return cached.session;
@@ -69,19 +100,30 @@ export function scanAllSessions(config, options = {}) {
     });
 
     const files = enabled ? spec.discover(paths) : [];
+    const activeKeys = new Set();
     let parsedCount = 0;
 
     for (const file of files) {
+      const cacheKey = `${spec.id}:${file}`;
+      activeKeys.add(cacheKey);
       try {
         const session = useCache
-          ? parseWithCache(`${spec.id}:${file}`, file, spec.parse)
+          ? parseWithCache(cacheKey, file, spec.parse)
           : spec.parse(file);
         if (!session) continue;
-        if (cutoffMs && Date.parse(session.updatedAt) < cutoffMs) continue;
+        const updatedMs = Date.parse(session.updatedAt);
+        if (cutoffMs && Number.isFinite(updatedMs) && updatedMs < cutoffMs) continue;
         sessions.push(session);
         parsedCount++;
       } catch {
         // Ignore unreadable or partially written files
+      }
+    }
+
+    if (enabled && useCache) {
+      const prefix = `${spec.id}:`;
+      for (const k of parseCache.keys()) {
+        if (k.startsWith(prefix) && !activeKeys.has(k)) parseCache.delete(k);
       }
     }
 
@@ -106,7 +148,8 @@ export function scanAllSessions(config, options = {}) {
           ? parseWithCache(`custom:${custom.id || 'custom'}:${file}`, file, (f) => parseCustomJsonlFile(f, custom))
           : parseCustomJsonlFile(file, custom);
         if (!session) continue;
-        if (cutoffMs && Date.parse(session.updatedAt) < cutoffMs) continue;
+        const updatedMs = Date.parse(session.updatedAt);
+        if (cutoffMs && Number.isFinite(updatedMs) && updatedMs < cutoffMs) continue;
         sessions.push(session);
         parsedCount++;
       } catch {

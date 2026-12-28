@@ -210,8 +210,9 @@ export function loadConfig(cwd = process.cwd(), explicitPath = null) {
         thresholds: { ...defaults.thresholds, ...(raw.thresholds || {}) },
       },
     };
-  } catch {
-    return { config: defaults, configPath: null };
+  } catch (err) {
+    console.warn(`[TokenLens] Warning: could not parse ${configPath} (${err?.message || 'invalid JSON'}); using default config.`);
+    return { config: defaults, configPath: null, configError: err?.message || 'Invalid JSON' };
   }
 }
 

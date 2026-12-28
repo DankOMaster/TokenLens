@@ -34,12 +34,19 @@ export function parseAiderHistory(filePath, contentOverride = null) {
     }
 
     // Example: "> Tokens: 12k sent, 8.4k cache hit, 1.1k received. Cost: $0.04 message"
-    const tokMatch = line.match(/Tokens:\s*([\d.]+k?)\s*sent(?:,\s*([\d.]+k?)\s*cache\s*(?:hit|read))?.*?([\d.]+k?)\s*received/i);
-    if (tokMatch) {
-      const sent = parseCompactNum(tokMatch[1]);
-      const cached = tokMatch[2] ? parseCompactNum(tokMatch[2]) : 0;
-      const received = parseCompactNum(tokMatch[3]);
-      if (sent + cached + received === 0) continue;
+    // Also supports "1.2m sent", "1,200 sent", and "cache write"
+    if (/Tokens:/i.test(line) && /sent/i.test(line) && /received/i.test(line)) {
+      const sentMatch = line.match(/([\d,.]+[km]?)\s*sent/i);
+      const recvMatch = line.match(/([\d,.]+[km]?)\s*received/i);
+      if (!sentMatch || !recvMatch) continue;
+      const cacheHitMatch = line.match(/([\d,.]+[km]?)\s*cache\s*(?:hit|read)/i);
+      const cacheWriteMatch = line.match(/([\d,.]+[km]?)\s*cache\s*write/i);
+
+      const sent = parseCompactNum(sentMatch[1]);
+      const cached = cacheHitMatch ? parseCompactNum(cacheHitMatch[1]) : 0;
+      const cacheWrite = cacheWriteMatch ? parseCompactNum(cacheWriteMatch[1]) : 0;
+      const received = parseCompactNum(recvMatch[1]);
+      if (sent + cached + cacheWrite + received === 0) continue;
 
       const freshInput = sent >= cached && cached > 0 ? sent - cached : sent;
       turns.push({
@@ -51,10 +58,10 @@ export function parseAiderHistory(filePath, contentOverride = null) {
         prompt: currentPrompt || '(aider edit)',
         inputTokens: freshInput,
         cacheReadTokens: cached,
-        cacheWriteTokens: 0,
+        cacheWriteTokens: cacheWrite,
         outputTokens: received,
         thinkingTokens: 0,
-        contextTokens: freshInput + cached,
+        contextTokens: freshInput + cached + cacheWrite,
         toolCalls: [],
         toolOutputBytes: 0,
         isUserTurn: true,
@@ -77,7 +84,7 @@ export function parseAiderHistory(filePath, contentOverride = null) {
 }
 
 function parseCompactNum(str) {
-  const s = String(str || '').trim().toLowerCase();
+  const s = String(str || '').replace(/,/g, '').trim().toLowerCase();
   if (s.endsWith('m')) return Math.round(parseFloat(s) * 1_000_000) || 0;
   if (s.endsWith('k')) return Math.round(parseFloat(s) * 1_000) || 0;
   return Math.round(parseFloat(s)) || 0;

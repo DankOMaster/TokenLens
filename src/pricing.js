@@ -65,6 +65,18 @@ export const MODEL_CATALOG = {
     contextWindow: 1_000_000,
     lighterAlternative: 'gemini-4-hydrogen',
   },
+  'gemini-4-helium': {
+    label: 'Gemini 4 Helium',
+    provider: 'antigravity',
+    tier: 'balanced',
+    inputPer1M: 1.0,
+    cacheReadPer1M: 0.1,
+    cacheWritePer1M: 1.25,
+    outputPer1M: 6.0,
+    quotaWeight: 1.2,
+    contextWindow: 1_000_000,
+    lighterAlternative: 'gemini-4-hydrogen',
+  },
   'gemini-4-hydrogen': {
     label: 'Gemini 4 Hydrogen',
     provider: 'antigravity',
@@ -249,6 +261,18 @@ export const MODEL_CATALOG = {
   },
 
   // OpenAI / Codex models
+  'gpt-5.4': {
+    label: 'GPT-5.4',
+    provider: 'codex',
+    tier: 'flagship',
+    inputPer1M: 2.0,
+    cacheReadPer1M: 0.2,
+    cacheWritePer1M: 2.0,
+    outputPer1M: 15.0,
+    quotaWeight: 2.6,
+    contextWindow: 400_000,
+    lighterAlternative: 'gpt-5-mini',
+  },
   'gpt-5.3-codex': {
     label: 'GPT-5.3 Codex',
     provider: 'codex',
@@ -368,6 +392,18 @@ export const MODEL_CATALOG = {
     quotaWeight: 2.6,
     contextWindow: 200_000,
     lighterAlternative: 'o4-mini',
+  },
+  'o3-mini': {
+    label: 'OpenAI o3-mini',
+    provider: 'codex',
+    tier: 'fast',
+    inputPer1M: 1.1,
+    cacheReadPer1M: 0.275,
+    cacheWritePer1M: 1.1,
+    outputPer1M: 4.4,
+    quotaWeight: 0.8,
+    contextWindow: 200_000,
+    lighterAlternative: null,
   },
   'o4-mini': {
     label: 'OpenAI o4-mini',
@@ -506,6 +542,9 @@ export function resolveModelPricing(rawModel, overrides = {}) {
   if (key.includes('carbon')) {
     return { id: key, ...MODEL_CATALOG['gemini-4-carbon'], label: formatModelLabel(normalized) };
   }
+  if (key.includes('helium')) {
+    return { id: key, ...MODEL_CATALOG['gemini-4-helium'], label: formatModelLabel(normalized) };
+  }
   if (key.includes('hydrogen')) {
     return { id: key, ...MODEL_CATALOG['gemini-4-hydrogen'], label: formatModelLabel(normalized) };
   }
@@ -555,6 +594,9 @@ export function resolveModelPricing(rawModel, overrides = {}) {
   if (key.includes('gpt-5') && key.includes('mini')) {
     return { id: key, ...MODEL_CATALOG['gpt-5-mini'], label: formatModelLabel(normalized) };
   }
+  if (key.includes('gpt-5.4')) {
+    return { id: key, ...MODEL_CATALOG['gpt-5.4'], label: formatModelLabel(normalized) };
+  }
   if (key.includes('gpt-5.3') || key.includes('gpt-5.2')) {
     return { id: key, ...MODEL_CATALOG['gpt-5.3-codex'], label: formatModelLabel(normalized) };
   }
@@ -569,6 +611,9 @@ export function resolveModelPricing(rawModel, overrides = {}) {
   }
   if (key.includes('gpt-4o')) {
     return { id: key, ...MODEL_CATALOG['gpt-4o'], label: formatModelLabel(normalized) };
+  }
+  if (key.startsWith('o3-mini')) {
+    return { id: key, ...MODEL_CATALOG['o3-mini'], label: formatModelLabel(normalized) };
   }
   if (key.startsWith('o3')) {
     return { id: key, ...MODEL_CATALOG.o3, label: formatModelLabel(normalized) };

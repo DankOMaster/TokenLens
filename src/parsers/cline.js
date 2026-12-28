@@ -18,6 +18,7 @@ export function parseClineTask(filePath, contentOverride = null) {
   const taskId = path.basename(path.dirname(filePath)) || path.basename(filePath, '.json');
   const turns = [];
   let currentPrompt = '';
+  let lastTurnPrompt = null;
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -42,7 +43,9 @@ export function parseClineTask(filePath, contentOverride = null) {
       const cacheWriteTokens = Math.max(0, Number(meta.cacheWrites ?? meta.cacheWriteTokens ?? 0) || 0);
       if (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens === 0) continue;
 
-      const ts = item.ts ? new Date(Number(item.ts)).toISOString() : new Date().toISOString();
+      const ts = safeIsoTimestamp(item.ts);
+      const isUserTurn = turns.length === 0 || (Boolean(currentPrompt) && currentPrompt !== lastTurnPrompt);
+      lastTurnPrompt = currentPrompt;
       turns.push({
         id: `cline:${taskId}:${i}`,
         sessionId: taskId,
@@ -58,7 +61,7 @@ export function parseClineTask(filePath, contentOverride = null) {
         contextTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
         toolCalls: [],
         toolOutputBytes: 0,
-        isUserTurn: turns.length === 0 || turns[turns.length - 1].prompt !== currentPrompt,
+        isUserTurn,
       });
     }
   }
@@ -76,6 +79,18 @@ export function parseClineTask(filePath, contentOverride = null) {
     updatedAt: turns[turns.length - 1].timestamp,
     turns,
   };
+}
+
+function safeIsoTimestamp(rawTs) {
+  if (rawTs === null || rawTs === undefined || rawTs === '') return new Date().toISOString();
+  const num = Number(rawTs);
+  if (Number.isFinite(num) && num > 0) {
+    const dt = new Date(num);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+  }
+  const parsed = Date.parse(String(rawTs));
+  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  return new Date().toISOString();
 }
 
 export function discoverClineFiles(rootPaths) {

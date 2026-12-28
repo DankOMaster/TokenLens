@@ -39,6 +39,9 @@
           <span class="pulse-dot" aria-hidden="true"></span>
           <span id="liveStatusText">Demo</span>
         </button>
+        <button type="button" class="sources-pill" id="btnSources" title="See detected local AI coding tools and log paths">
+          <span id="sourcesCountText">Tools</span>
+        </button>
       </div>
 
       <nav class="tabs" role="tablist" aria-label="Main navigation">
@@ -76,22 +79,25 @@
           <option value="cursor">Cursor</option>
         </select>
 
-        <button type="button" class="btn-subtle" id="btnSafeView" aria-pressed="false" title="Hide prompt text and project names for safe screenshots or screen-sharing">
+        <button type="button" class="btn-subtle" id="btnSafeView" aria-pressed="false" title="Hide prompt text and project names for safe screenshots or screen-sharing (Shortcut: S)">
           Safe View
         </button>
 
-        <button type="button" class="btn-icon" id="btnThemeToggle" aria-label="Toggle light or dark theme" title="Switch theme">
+        <button type="button" class="btn-icon" id="btnThemeToggle" aria-label="Toggle light or dark theme" title="Switch light / dark theme">
           <span id="themeIcon">☀</span>
         </button>
       </div>
     </header>
+
+    <!-- Active Filter Bar (only visible when filtering or viewing an imported file) -->
+    <div class="filter-bar hidden" id="activeFilterBar" role="region" aria-label="Active filters"></div>
 
     <input type="file" id="fileDropInput" accept=".jsonl,.json,.md" multiple class="sr-only" />
 
     <main class="main-content">
       <!-- TAB 1: OVERVIEW -->
       <section class="tab-panel active" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
-        <!-- Calm Hero Verdict -->
+        <!-- Calm Hero Verdict + 5h Window Meter -->
         <section class="hero-card" id="heroVerdict" aria-label="Usage summary"></section>
 
         <!-- 3 Clean Hero Metrics -->
@@ -103,7 +109,7 @@
             <div class="card-head">
               <div>
                 <h2>Why Context Snowballs</h2>
-                <p class="muted">Every turn re-sends earlier chat history past the compact line</p>
+                <p class="muted">Every turn re-sends earlier chat history past the compact line — click any dot to inspect</p>
               </div>
               <select id="snowballSessionSelect" class="select-subtle" aria-label="Select session"></select>
             </div>
@@ -114,7 +120,7 @@
             <div class="card-head">
               <div>
                 <h2>Where Usage Goes</h2>
-                <p class="muted">Share of tokens &amp; estimated cost</p>
+                <p class="muted" id="breakdownHint">Click any tool bar to filter the dashboard</p>
               </div>
               <div class="mini-switch" role="group" aria-label="Breakdown dimension">
                 <button type="button" class="mini-btn active" data-breakdown="provider">Tools</button>
@@ -128,12 +134,12 @@
           </article>
         </div>
 
-        <!-- Clean Recent Prompts List -->
+        <!-- Clean Searchable & Sortable Prompts List -->
         <article class="card">
           <div class="card-head">
             <div>
               <h2>Prompts Eating Usage</h2>
-              <p class="muted">Click any prompt to see its exact token breakdown and how to shrink it</p>
+              <p class="muted">Click any prompt for its exact token breakdown, tool dumps, and shrink tips</p>
             </div>
             <div class="head-actions">
               <div class="legend-inline">
@@ -144,7 +150,22 @@
               <button type="button" class="btn-subtle" id="btnSimulateOne">+ Simulate Prompt</button>
             </div>
           </div>
+
+          <div class="prompt-toolbar">
+            <label class="sr-only" for="promptSearchInput">Search prompts</label>
+            <input type="search" id="promptSearchInput" class="search-input" placeholder="Search prompts, models, or projects…  ( / )" autocomplete="off" />
+            <div class="prompt-toolbar-right">
+              <div class="mini-switch" role="group" aria-label="Sort prompts">
+                <button type="button" class="mini-btn active" data-prompt-sort="recent">Recent</button>
+                <button type="button" class="mini-btn" data-prompt-sort="tokens">Heaviest</button>
+                <button type="button" class="mini-btn" data-prompt-sort="cost">Costliest</button>
+              </div>
+              <button type="button" class="btn-subtle" id="btnPromptIssuesOnly" aria-pressed="false">Issues Only</button>
+            </div>
+          </div>
+
           <div class="prompt-list" id="overviewWaterfall"></div>
+          <div class="prompt-footer hidden" id="promptListFooter"></div>
         </article>
       </section>
 
@@ -187,7 +208,7 @@
         <section class="stack-section">
           <div class="section-head">
             <h2>Top Ways to Cut Usage</h2>
-            <p class="muted">Ranked by biggest impact on your quota</p>
+            <p class="muted">Ranked by biggest impact on your quota — with real examples from your sessions</p>
           </div>
           <div class="fixes-list" id="diagnosticsGrid"></div>
         </section>
@@ -203,6 +224,12 @@
                 <button type="button" class="mini-btn active" id="btnFixRulesTab">AGENTS.md</button>
                 <button type="button" class="mini-btn" id="btnFixIgnoreTab">Ignore File</button>
               </div>
+              <label class="sr-only" for="ignoreTargetSelect">Ignore file name</label>
+              <select id="ignoreTargetSelect" class="select-subtle hidden" aria-label="Ignore file name">
+                <option value=".claudeignore">.claudeignore</option>
+                <option value=".geminiignore">.geminiignore</option>
+                <option value=".cursorignore">.cursorignore</option>
+              </select>
               <button type="button" class="btn-primary-sm" id="btnCopyFix">Copy</button>
               <button type="button" class="btn-subtle" id="btnDownloadFix">Download</button>
             </div>
@@ -218,7 +245,7 @@
             <div class="card-head">
               <div>
                 <h2>Check Prompt Cost Before Sending</h2>
-                <p class="muted">See how model choice and chat length change burn</p>
+                <p class="muted">See how model choice, chat length, and response size change burn</p>
               </div>
             </div>
 
@@ -240,6 +267,18 @@
                   <strong id="labContextVal">80k tokens</strong>
                 </div>
                 <input type="range" id="labContextSlider" min="5000" max="180000" step="5000" value="80000" />
+              </div>
+
+              <div class="slider-group">
+                <div class="slider-label">
+                  <span>Expected reply size</span>
+                  <strong id="labOutputVal">Medium (~1.2k tok)</strong>
+                </div>
+                <div class="mini-switch" role="group" aria-label="Expected output length">
+                  <button type="button" class="mini-btn" data-lab-output="200">Short</button>
+                  <button type="button" class="mini-btn active" data-lab-output="1200">Medium</button>
+                  <button type="button" class="mini-btn" data-lab-output="4000">Long</button>
+                </div>
               </div>
 
               <label class="check-row">
@@ -278,7 +317,10 @@
         <details class="card details-card">
           <summary class="details-summary">
             <span>All Tracked Sessions &amp; Custom Setup</span>
-            <span class="muted" id="sessionCountSummary">0 sessions</span>
+            <span class="details-summary-right">
+              <span class="muted" id="sessionCountSummary">0 sessions</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </span>
           </summary>
           <div class="details-body">
             <div class="table-wrap">
@@ -305,6 +347,10 @@
         </details>
       </section>
     </main>
+
+    <footer class="app-footer">
+      <span>100% local · Zero telemetry · Shortcuts: <kbd>1</kbd>–<kbd>3</kbd> tabs · <kbd>S</kbd> Safe View · <kbd>/</kbd> Search</span>
+    </footer>
   </div>
 
   <!-- Clean Turn Inspector Modal -->
@@ -318,6 +364,25 @@
         <button type="button" class="btn-icon" id="btnCloseDialog" aria-label="Close">✕</button>
       </div>
       <div id="dialogBody" class="modal-body"></div>
+      <div class="modal-foot hidden" id="dialogNav">
+        <button type="button" class="btn-subtle" id="btnPrevTurn">← Previous Turn</button>
+        <span class="muted" id="dialogTurnPos"></span>
+        <button type="button" class="btn-subtle" id="btnNextTurn">Next Turn →</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Detected Sources / Tools Modal -->
+  <dialog id="sourcesDialog" class="modal" aria-labelledby="sourcesDialogTitle">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <div>
+          <span class="modal-kicker">AUTO-DISCOVERED LOCAL SOURCES</span>
+          <h2 id="sourcesDialogTitle">Connected AI Coding Tools</h2>
+        </div>
+        <button type="button" class="btn-icon" id="btnCloseSources" aria-label="Close">✕</button>
+      </div>
+      <div id="sourcesDialogBody" class="modal-body"></div>
     </div>
   </dialog>
 
@@ -334,6 +399,7 @@
       <div class="modal-body">
         <canvas id="shareCardCanvas" width="1200" height="630" class="share-canvas"></canvas>
         <div class="head-actions" style="justify-content:flex-end">
+          <button type="button" class="btn-subtle" id="btnShareExportCsv">Export CSV</button>
           <button type="button" class="btn-subtle" id="btnCopyMdBadge">Copy Scorecard</button>
           <button type="button" class="btn-primary-sm" id="btnDownloadPng">Download PNG</button>
         </div>

@@ -11,29 +11,18 @@ export function parseOpenCodeSession(filePath, contentOverride = null) {
   let project = 'opencode';
 
   if (contentOverride != null) {
-    const trimmed = contentOverride.trim();
-    const rows = trimmed.startsWith('[')
-      ? safeJson(trimmed, [])
-      : trimmed.startsWith('{') && trimmed.endsWith('}')
-        ? [safeJson(trimmed, null)].filter(Boolean)
-        : trimmed.split(/\r?\n/).map((l) => safeJson(l, null)).filter(Boolean);
-    collectOpenCodeRows(rows, sessionId, turns);
+    collectOpenCodeRows(parseOpenCodeText(contentOverride), sessionId, turns);
   } else if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
     sessionId = path.basename(filePath);
-    const files = fs.readdirSync(filePath).filter((f) => f.endsWith('.json')).sort();
+    const files = fs.readdirSync(filePath).filter((f) => f.endsWith('.json') || f.endsWith('.jsonl')).sort();
     const rows = [];
     for (const f of files) {
-      const parsed = safeJson(fs.readFileSync(path.join(filePath, f), 'utf8'), null);
-      if (parsed) rows.push(parsed);
+      rows.push(...parseOpenCodeText(fs.readFileSync(path.join(filePath, f), 'utf8')));
     }
     collectOpenCodeRows(rows, sessionId, turns);
   } else if (fs.existsSync(filePath)) {
-    const text = fs.readFileSync(filePath, 'utf8').trim();
-    const parsed = safeJson(text, null);
-    if (parsed) {
-      const rows = Array.isArray(parsed) ? parsed : [parsed];
-      collectOpenCodeRows(rows, sessionId, turns);
-    }
+    const text = fs.readFileSync(filePath, 'utf8');
+    collectOpenCodeRows(parseOpenCodeText(text), sessionId, turns);
   }
 
   if (turns.length === 0) return null;
@@ -52,8 +41,40 @@ export function parseOpenCodeSession(filePath, contentOverride = null) {
   };
 }
 
+function parseOpenCodeText(rawText) {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('[')) {
+    const arr = safeJson(trimmed, null);
+    if (Array.isArray(arr)) return arr;
+  }
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const single = safeJson(trimmed, null);
+    if (single && typeof single === 'object') return [single];
+  }
+  return trimmed
+    .split(/\r?\n/)
+    .map((l) => safeJson(l.trim(), null))
+    .filter((x) => x && typeof x === 'object');
+}
+
+function safeIsoTimestamp(rawTs, fallback) {
+  for (const candidate of [rawTs, fallback]) {
+    if (candidate === null || candidate === undefined || candidate === '') continue;
+    const num = Number(candidate);
+    if (Number.isFinite(num) && num > 0) {
+      const dt = new Date(num);
+      if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+    }
+    const parsed = Date.parse(String(candidate));
+    if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  }
+  return new Date().toISOString();
+}
+
 function collectOpenCodeRows(rows, sessionId, turns) {
   let currentPrompt = '';
+  let lastTurnPrompt = null;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (!r || typeof r !== 'object') continue;
@@ -71,7 +92,10 @@ function collectOpenCodeRows(rows, sessionId, turns) {
     const thinkingTokens = Math.max(0, Number(tok.reasoning ?? 0) || 0);
     if (inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens === 0) continue;
 
-    const ts = r.time?.created ? new Date(Number(r.time.created)).toISOString() : r.timestamp || new Date().toISOString();
+    const ts = safeIsoTimestamp(r.time?.created, r.timestamp);
+    const promptVal = currentPrompt || r.summary?.title || '';
+    const isUserTurn = turns.length === 0 || (Boolean(promptVal) && promptVal !== lastTurnPrompt);
+    lastTurnPrompt = promptVal;
     turns.push({
       id: `opencode:${sessionId}:${r.id || i}`,
       sessionId,
@@ -79,7 +103,7 @@ function collectOpenCodeRows(rows, sessionId, turns) {
       project: r.path?.cwd ? path.basename(r.path.cwd) : 'opencode',
       timestamp: ts,
       model: String(r.modelID || r.model || 'claude-sonnet-4'),
-      prompt: currentPrompt || r.summary?.title || '(opencode turn)',
+      prompt: promptVal || '(opencode turn)',
       inputTokens,
       cacheReadTokens,
       cacheWriteTokens,
@@ -88,7 +112,7 @@ function collectOpenCodeRows(rows, sessionId, turns) {
       contextTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
       toolCalls: [],
       toolOutputBytes: 0,
-      isUserTurn: true,
+      isUserTurn,
     });
   }
 }

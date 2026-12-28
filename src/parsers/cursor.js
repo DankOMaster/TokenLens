@@ -21,6 +21,29 @@ export function parseCursorSession(filePath, contentOverride = null) {
     } catch {
       // ignore
     }
+  } else if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    let parsedSingle = false;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && typeof obj === 'object') {
+        parsedSingle = true;
+        if (Array.isArray(obj.messages)) rows.push(...obj.messages);
+        else if (Array.isArray(obj.turns)) rows.push(...obj.turns);
+        else rows.push(obj);
+      }
+    } catch {
+      parsedSingle = false;
+    }
+    if (!parsedSingle) {
+      for (const line of trimmed.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try {
+          rows.push(JSON.parse(line));
+        } catch {
+          continue;
+        }
+      }
+    }
   } else {
     for (const line of trimmed.split(/\r?\n/)) {
       if (!line.trim()) continue;

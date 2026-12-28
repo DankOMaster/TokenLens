@@ -23,7 +23,15 @@ export function sanitizePath(rawPath) {
 export function redactSensitiveText(input) {
   if (!input) return '';
   let text = String(input);
-  // Scrub OS home paths embedded in commands or file targets
+  // Scrub current user's exact OS home path first (handles usernames containing spaces)
+  const home = os.homedir();
+  if (home) {
+    const normalizedHome = home.replace(/[\\/]+$/, '');
+    const escapedHome = normalizedHome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(escapedHome, 'gi'), '~');
+  }
+  // Scrub generic Windows/macOS/Linux home paths (including usernames with spaces before a slash)
+  text = text.replace(/[A-Za-z]:\\Users\\[^\\/:*?"<>|\r\n]+(?=\\)/gi, '~');
   text = text.replace(/[A-Za-z]:\\Users\\[^\\\s"']+/gi, '~');
   text = text.replace(/\/(?:Users|home)\/[^/\s"']+/gi, '~');
   // Scrub common API keys / tokens / emails
@@ -42,7 +50,9 @@ export function sanitizePayload(payload, options = {}) {
   const maskProject = (name) => {
     if (!redactPrompts) return redactSensitiveText(name);
     if (!projectMap.has(name)) {
-      projectMap.set(name, `project-${String.fromCharCode(65 + (projectMap.size % 26))}`);
+      const idx = projectMap.size;
+      const suffix = idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1);
+      projectMap.set(name, `project-${suffix}`);
     }
     return projectMap.get(name);
   };

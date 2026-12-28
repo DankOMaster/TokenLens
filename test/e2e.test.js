@@ -71,6 +71,24 @@ test('Browser E2E renders Overview, Safe View, and Prompt Lab on live server', a
     assert.ok(overviewDom.includes('data-breakdown="heatmap"'), 'Heatmap toggle should render');
     assert.ok(overviewDom.includes('id="btnHeroShare"'), 'Hero Share Card button should render');
     assert.ok(overviewDom.includes('5h window:'), 'Active 5h window burn line should render');
+    assert.ok(overviewDom.includes('id="promptSearchInput"'), 'Prompt search input should render');
+    assert.ok(overviewDom.includes('id="btnSources"'), 'Connected sources button should render');
+    assert.ok(overviewDom.includes('quota-meter'), '5h visual quota meter should render');
+
+    const { stdout: savingsDom } = await execFileAsync(
+      browser,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-sandbox',
+        '--virtual-time-budget=2000',
+        '--dump-dom',
+        `http://127.0.0.1:${port}/?tab=savings&nosse=1`,
+      ],
+      { timeout: 25_000, maxBuffer: 5 * 1024 * 1024 },
+    );
+    assert.ok(savingsDom.includes('Copy /compact Handoff Prompt'), 'TL001 quick handoff button should render');
+    assert.ok(savingsDom.includes('id="ignoreTargetSelect"'), 'Ignore file selector should render');
 
     const { stdout: safeDom } = await execFileAsync(
       browser,

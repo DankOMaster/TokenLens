@@ -10,6 +10,7 @@ import {
   buildStaticHtmlReport,
   formatTokens,
   formatUsd,
+  renderAuditReport,
   renderBlocksReport,
   renderCsvReport,
   renderMarkdownSummary,
@@ -109,7 +110,7 @@ export function parseArgs(argv) {
 }
 
 function openBrowserUrl(url) {
-  if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(url)) return;
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(url)) return;
   try {
     if (process.platform === 'win32') {
       spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
@@ -244,7 +245,8 @@ export async function runCli(argv = process.argv) {
     if (flags.port !== 0 && boundPort !== flags.port) {
       console.log(`Port ${flags.port} was in use — switched automatically to port ${boundPort}.`);
     }
-    const url = `http://${flags.host}:${boundPort}`;
+    const displayHost = flags.host.includes(':') && !flags.host.startsWith('[') ? `[${flags.host}]` : flags.host;
+    const url = `http://${displayHost}:${boundPort}`;
     console.log(`TokenLens live dashboard running at ${url}`);
     console.log(
       flags.demo
@@ -263,7 +265,7 @@ export async function runCli(argv = process.argv) {
     let budgetAlerted = false;
     const check = () => {
       const sessions = flags.demo
-        ? createDemoSessions()
+        ? createDemoSessions().filter((s) => flags.providers.length === 0 || flags.providers.includes(s.provider))
         : scanAllSessions(config, { providers: flags.providers, days: flags.days || 1 }).sessions;
       const analysis = analyzeUsage(sessions, {
         pricingOverrides: config.pricingOverrides,
@@ -303,7 +305,9 @@ export async function runCli(argv = process.argv) {
   }
 
   if (command === 'top') {
-    const demoSessions = flags.demo ? createDemoSessions() : null;
+    const demoSessions = flags.demo
+      ? createDemoSessions().filter((s) => flags.providers.length === 0 || flags.providers.includes(s.provider))
+      : null;
     const presets = ['snowball', 'bloat', 'overkill', 'optimized'];
     let tick = 0;
 
@@ -367,9 +371,12 @@ export async function runCli(argv = process.argv) {
   }
 
   // Batch analysis commands: daily, weekly, monthly, sessions, statusline, summary, share, audit, fix, export
+  const scannedLive = flags.demo
+    ? null
+    : scanAllSessions(config, { providers: flags.providers, days: flags.days });
   const sessions = flags.demo
     ? createDemoSessions().filter((s) => flags.providers.length === 0 || flags.providers.includes(s.provider))
-    : scanAllSessions(config, { providers: flags.providers, days: flags.days }).sessions;
+    : scannedLive.sessions;
 
   const analysis = analyzeUsage(sessions, {
     pricingOverrides: config.pricingOverrides,
@@ -401,12 +408,21 @@ export async function runCli(argv = process.argv) {
   }
 
   if (command === 'sessions' || command === 'session') {
+    const sortedSessions = [...(analysis.sessions || [])];
+    if (flags.sort === 'cost' || flags.sort === 'usd') {
+      sortedSessions.sort((a, b) => (b.usd || 0) - (a.usd || 0));
+    } else if (flags.sort === 'context' || flags.sort === 'peak') {
+      sortedSessions.sort((a, b) => (b.peakContextTokens || 0) - (a.peakContextTokens || 0));
+    } else {
+      sortedSessions.sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0));
+    }
+    const limited = sortedSessions.slice(0, Math.max(1, flags.limit));
     if (flags.format === 'json') {
-      console.log(JSON.stringify(analysis.sessions.slice(0, flags.limit), null, 2));
+      console.log(JSON.stringify(limited, null, 2));
       return 0;
     }
     if (flags.format === 'csv') {
-      process.stdout.write(renderCsvReport(analysis));
+      process.stdout.write(renderCsvReport({ ...analysis, sessions: limited }));
       return 0;
     }
     console.log(
@@ -488,14 +504,16 @@ export async function runCli(argv = process.argv) {
         providerMeta: PROVIDER_META,
         sampleConfig: createSampleConfigText(),
         fixArtifacts: generateFixArtifacts(analysis),
-        sources: Object.entries(config.providers || {}).map(([id, spec]) => ({
-          id,
-          enabled: spec.enabled !== false,
-          paths: flags.demo ? (demoSourcePaths[id] || []) : (spec.paths || []),
-          detected: sessions.some((s) => s.provider === id),
-          filesFound: sessions.filter((s) => s.provider === id).length,
-          sessionsParsed: sessions.filter((s) => s.provider === id).length,
-        })),
+        sources: flags.demo
+          ? Object.entries(config.providers || {}).map(([id, spec]) => ({
+              id,
+              enabled: spec.enabled !== false,
+              paths: demoSourcePaths[id] || [],
+              detected: sessions.some((s) => s.provider === id),
+              filesFound: sessions.filter((s) => s.provider === id).length,
+              sessionsParsed: sessions.filter((s) => s.provider === id).length,
+            }))
+          : scannedLive?.sources || [],
         analysis,
       },
       { redactPrompts: flags.redact },
@@ -535,7 +553,11 @@ export async function runCli(argv = process.argv) {
       return 0;
     }
     if (flags.format === 'csv') {
-      console.log(renderCsvReport(analysis));
+      process.stdout.write(renderCsvReport(analysis));
+      return 0;
+    }
+    if (command === 'audit') {
+      console.log(renderAuditReport(analysis, flags.demo ? 'demo' : 'live'));
       return 0;
     }
     console.log(renderTerminalSummary(analysis, flags.demo ? 'demo' : 'live'));

@@ -32,6 +32,7 @@ export function parseGeminiCliSession(filePath, contentOverride = null) {
 
   const turns = [];
   let currentPrompt = '';
+  let lastTurnPrompt = null;
 
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
@@ -76,6 +77,9 @@ export function parseGeminiCliSession(filePath, contentOverride = null) {
         }, 0)
       : 0;
 
+    const isUserTurn = turns.length === 0 || (Boolean(currentPrompt) && currentPrompt !== lastTurnPrompt);
+    lastTurnPrompt = currentPrompt;
+
     turns.push({
       id: `${sessionId}:${i}`,
       sessionId,
@@ -91,7 +95,7 @@ export function parseGeminiCliSession(filePath, contentOverride = null) {
       contextTokens: Math.max(0, freshInput + cached),
       toolCalls,
       toolOutputBytes,
-      isUserTurn: turns.length === 0 || turns[turns.length - 1].prompt !== currentPrompt,
+      isUserTurn,
     });
   }
 

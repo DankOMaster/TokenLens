@@ -4,10 +4,17 @@ const state = {
   activeTab: 'overview',
   providerFilter: 'all',
   dateRangeDays: 'all',
+  selectedDay: null,
   breakdownView: 'provider',
   selectedSessionId: null,
   safeView: false,
   fixTab: 'rules',
+  ignoreTarget: '.claudeignore',
+  promptSearch: '',
+  promptSort: 'recent',
+  promptIssuesOnly: false,
+  promptLimit: 6,
+  dialogContext: { turns: [], idx: 0 },
   lastTurnIds: new Set(),
   whatIf: {
     compactAt: 55_000,
@@ -17,27 +24,32 @@ const state = {
   lab: {
     prompt: 'Refactor our checkout webhook handler to add idempotency keys and retry handling, then run the unit test file.',
     contextTokens: 80_000,
+    outputTokens: 1_200,
     cacheWarm: true,
   },
 };
 
 const LAB_MODELS = [
-  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', provider: 'Claude Code', color: '#fb923c', inRate: 5.0, cacheRate: 0.5, outRate: 25.0, weight: 3.5 },
-  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', provider: 'Claude Code', color: '#fb923c', inRate: 3.0, cacheRate: 0.3, outRate: 15.0, weight: 1.8 },
-  { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', provider: 'Antigravity', color: '#38bdf8', inRate: 2.5, cacheRate: 0.25, outRate: 15.0, weight: 3.2 },
-  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', provider: 'Codex', color: '#34d399', inRate: 1.75, cacheRate: 0.175, outRate: 14.0, weight: 2.4 },
-  { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', provider: 'Gemini CLI', color: '#818cf8', inRate: 2.0, cacheRate: 0.2, outRate: 12.0, weight: 2.4 },
-  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', provider: 'Claude Code', color: '#fb923c', inRate: 1.0, cacheRate: 0.1, outRate: 5.0, weight: 0.5 },
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'Antigravity', color: '#38bdf8', inRate: 0.3, cacheRate: 0.03, outRate: 2.5, weight: 0.5 },
-  { id: 'deepseek-chat', label: 'DeepSeek V3', provider: 'OpenCode', color: '#2dd4bf', inRate: 0.27, cacheRate: 0.07, outRate: 1.1, weight: 0.35 },
-  { id: 'gpt-5-mini', label: 'GPT-5 Mini', provider: 'Codex', color: '#34d399', inRate: 0.25, cacheRate: 0.025, outRate: 2.0, weight: 0.4 },
+  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6', providerId: 'claude-code', provider: 'Claude Code', color: '#fb923c', inRate: 5.0, cacheRate: 0.5, outRate: 25.0, weight: 3.5 },
+  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', providerId: 'claude-code', provider: 'Claude Code', color: '#fb923c', inRate: 3.0, cacheRate: 0.3, outRate: 15.0, weight: 1.8 },
+  { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', providerId: 'antigravity', provider: 'Antigravity', color: '#38bdf8', inRate: 2.5, cacheRate: 0.25, outRate: 15.0, weight: 3.2 },
+  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', providerId: 'codex', provider: 'Codex', color: '#34d399', inRate: 1.75, cacheRate: 0.175, outRate: 14.0, weight: 2.4 },
+  { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', providerId: 'gemini-cli', provider: 'Gemini CLI', color: '#818cf8', inRate: 2.0, cacheRate: 0.2, outRate: 12.0, weight: 2.4 },
+  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', providerId: 'claude-code', provider: 'Claude Code', color: '#fb923c', inRate: 1.0, cacheRate: 0.1, outRate: 5.0, weight: 0.5 },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', providerId: 'antigravity', provider: 'Antigravity', color: '#38bdf8', inRate: 0.3, cacheRate: 0.03, outRate: 2.5, weight: 0.5 },
+  { id: 'gemini-3-flash', label: 'Gemini 3 Flash', providerId: 'gemini-cli', provider: 'Gemini CLI', color: '#818cf8', inRate: 0.5, cacheRate: 0.05, outRate: 3.0, weight: 0.5 },
+  { id: 'deepseek-chat', label: 'DeepSeek V3', providerId: 'opencode', provider: 'OpenCode', color: '#2dd4bf', inRate: 0.27, cacheRate: 0.07, outRate: 1.1, weight: 0.35 },
+  { id: 'gpt-5-mini', label: 'GPT-5 Mini', providerId: 'codex', provider: 'Codex', color: '#34d399', inRate: 0.25, cacheRate: 0.025, outRate: 2.0, weight: 0.4 },
 ];
 
 const LAB_PRESETS = {
-  git: { prompt: 'Check git status and list uncommitted files', contextTokens: 45_000, cacheWarm: true },
-  bug: { prompt: 'Inspect the failing timeout assertion in tests/webhook.test.ts lines 80-135 and fix the mock timer', contextTokens: 95_000, cacheWarm: false },
-  refactor: { prompt: 'Refactor our checkout webhook handler to add idempotency keys and retry handling, then run the unit test file.', contextTokens: 130_000, cacheWarm: true },
+  git: { prompt: 'Check git status and list uncommitted files', contextTokens: 45_000, outputTokens: 200, cacheWarm: true },
+  bug: { prompt: 'Inspect the failing timeout assertion in tests/webhook.test.ts lines 80-135 and fix the mock timer', contextTokens: 95_000, outputTokens: 1_200, cacheWarm: false },
+  refactor: { prompt: 'Refactor our checkout webhook handler to add idempotency keys and retry handling, then run the unit test file.', contextTokens: 130_000, outputTokens: 4_000, cacheWarm: true },
 };
+
+const COMPACT_HANDOFF_PROMPT =
+  'Pause and write a 5-bullet handoff summary (goal, files changed, key decisions, open issue, next step) so I can run /compact and continue in a fresh context.';
 
 const WARNING_INFO = {
   snowball: { text: 'Long chat', cls: '', tip: 'Run /compact or start a new chat once context passes 60k tokens.' },
@@ -47,6 +59,16 @@ const WARNING_INFO = {
   reread: { text: 'Re-read', cls: 'amber', tip: 'Avoid reading the exact same file multiple times in one session.' },
   thrash: { text: 'Retry loop', cls: '', tip: 'Stop after 2 failed runs and target a single failing test.' },
   'high-thinking': { text: 'High thinking', cls: 'amber', tip: 'Lower reasoning effort to Medium or Low on straightforward edits.' },
+};
+
+const DIAG_WARNING_KEY = {
+  TL001: 'snowball',
+  TL002: 'cold-cache',
+  TL003: 'overkill',
+  TL004: 'tool-bloat',
+  TL005: 'reread',
+  TL006: 'thrash',
+  TL007: 'high-thinking',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -78,12 +100,19 @@ function safeColor(color) {
 
 function safeProject(name, idx = 0) {
   if (!state.safeView) return name || 'workspace';
-  return `project-${String.fromCharCode(65 + (idx % 26))}`;
+  const suffix = idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1);
+  return `project-${suffix}`;
 }
 
 function safePrompt(text, idx = 0) {
   if (!state.safeView) return text || '(agent turn)';
   return `Private prompt #${idx + 1} (hidden in Safe View)`;
+}
+
+function toLocalDayKey(isoOrMs) {
+  const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs || '');
+  const dt = new Date(Number.isFinite(ms) ? ms : Date.now());
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
 function showToast(msg) {
@@ -94,30 +123,183 @@ function showToast(msg) {
   showToast._t = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
+function savePref(key, val) {
+  try {
+    localStorage.setItem(`tokenlens:${key}`, String(val));
+  } catch {
+    // ignore private browsing / sandboxed storage errors
+  }
+}
+
+function loadPref(key) {
+  try {
+    return localStorage.getItem(`tokenlens:${key}`);
+  } catch {
+    return null;
+  }
+}
+
+function computeClientRolling5h(sessions, compactThreshold = 60_000, nowMs = Date.now()) {
+  const windowHours = 5;
+  const windowMs = windowHours * 3_600_000;
+  const turns = [];
+  for (const s of sessions || []) {
+    for (const t of s.turns || []) {
+      const tsMs = Date.parse(t.timestamp || '');
+      if (Number.isFinite(tsMs)) {
+        turns.push({ ...t, tsMs, providerName: s.providerName || s.provider });
+      }
+    }
+  }
+  turns.sort((a, b) => a.tsMs - b.tsMs);
+
+  const blocks = [];
+  let cur = null;
+  for (const t of turns) {
+    if (!cur || t.tsMs >= cur.endMs) {
+      const start = new Date(t.tsMs);
+      start.setMinutes(0, 0, 0);
+      const startMs = start.getTime();
+      cur = {
+        startMs,
+        endMs: startMs + windowMs,
+        turns: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        usd: 0,
+        peakContextTokens: 0,
+        firstTurnMs: t.tsMs,
+        lastTurnMs: t.tsMs,
+      };
+      blocks.push(cur);
+    }
+    cur.turns++;
+    cur.inputTokens += t.inputTokens || 0;
+    cur.cacheReadTokens += t.cacheReadTokens || 0;
+    cur.cacheWriteTokens += t.cacheWriteTokens || 0;
+    cur.outputTokens += t.outputTokens || 0;
+    cur.totalTokens += t.totalTokens || 0;
+    cur.usd += t.usd || 0;
+    cur.peakContextTokens = Math.max(cur.peakContextTokens, t.contextTokens || 0);
+    cur.lastTurnMs = Math.max(cur.lastTurnMs, t.tsMs);
+  }
+
+  const formatted = blocks.map((b) => {
+    const isActive = nowMs >= b.startMs && nowMs < b.endMs;
+    const elapsedMs = isActive
+      ? Math.max(60_000, nowMs - b.firstTurnMs)
+      : Math.max(60_000, b.lastTurnMs - b.firstTurnMs + 60_000);
+    const elapsedMin = Math.max(1, Math.round(elapsedMs / 60_000));
+    const remainingMin = isActive ? Math.max(0, Math.round((b.endMs - nowMs) / 60_000)) : 0;
+    const promptAll = b.inputTokens + b.cacheReadTokens + b.cacheWriteTokens;
+    const tokensPerMinute = Math.round(b.totalTokens / elapsedMin);
+    const usdPerHour = Number(((b.usd / elapsedMin) * 60).toFixed(4));
+    const projectedTokens = isActive ? Math.round(b.totalTokens + tokensPerMinute * remainingMin) : b.totalTokens;
+    const projectedUsd = isActive ? Number((b.usd + (usdPerHour * remainingMin) / 60).toFixed(4)) : Number(b.usd.toFixed(4));
+    const windowElapsedPct = isActive
+      ? Number(Math.min(100, Math.max(0, ((nowMs - b.startMs) / windowMs) * 100)).toFixed(2))
+      : 100;
+
+    return {
+      startedAt: new Date(b.startMs).toISOString(),
+      endsAt: new Date(b.endMs).toISOString(),
+      isActive,
+      turns: b.turns,
+      totalTokens: b.totalTokens,
+      cacheHitRate: promptAll > 0 ? Number((b.cacheReadTokens / promptAll).toFixed(2)) : 0,
+      usd: Number(b.usd.toFixed(4)),
+      peakContextTokens: b.peakContextTokens,
+      remainingMinutes: remainingMin,
+      windowElapsedPct,
+      tokensPerMinute,
+      usdPerHour,
+      projectedTokens,
+      projectedUsd,
+      needsCompact: b.peakContextTokens >= compactThreshold,
+    };
+  });
+
+  return {
+    windowHours,
+    activeBlock: formatted.find((b) => b.isActive) || null,
+    blocks: formatted,
+  };
+}
+
 function getFilteredAnalysis() {
   if (!state.payload) return null;
   const full = state.payload.analysis;
   const hasProvider = state.providerFilter !== 'all';
   const days = state.dateRangeDays !== 'all' ? Number(state.dateRangeDays) : null;
-  if (!hasProvider && !days) return full;
+  const dayFilter = state.selectedDay;
+  if (!hasProvider && !days && !dayFilter) return full;
 
   const cutoffMs = days ? Date.now() - days * 86_400_000 : null;
-  const sessions = (full.sessions || []).filter((s) => {
-    if (hasProvider && s.provider !== state.providerFilter) return false;
-    if (cutoffMs && Date.parse(s.updatedAt || s.startedAt || '') < cutoffMs) return false;
-    return true;
-  });
+  const compactThreshold = full.thresholds?.compactContextTokens || 60_000;
 
-  const allowedSessionIds = new Set(sessions.map((s) => s.rawId || s.id));
-  const recentTurns = (full.recentTurns || []).filter((t) => {
-    if (hasProvider && t.provider !== state.providerFilter) return false;
-    if (cutoffMs && Date.parse(t.timestamp || '') < cutoffMs) return false;
-    return true;
-  });
+  // Filter turns *inside* each session so totals match the exact selected time window
+  const sessions = [];
+  const allFilteredTurns = [];
+
+  for (const s of full.sessions || []) {
+    if (hasProvider && s.provider !== state.providerFilter) continue;
+    const matchingTurns = (s.turns || []).filter((t) => {
+      const tsMs = Date.parse(t.timestamp || '');
+      if (cutoffMs && Number.isFinite(tsMs) && tsMs < cutoffMs) return false;
+      if (dayFilter && toLocalDayKey(tsMs) !== dayFilter) return false;
+      return true;
+    });
+    if (matchingTurns.length === 0) continue;
+
+    const inputTokens = matchingTurns.reduce((a, t) => a + (t.inputTokens || 0), 0);
+    const cacheReadTokens = matchingTurns.reduce((a, t) => a + (t.cacheReadTokens || 0), 0);
+    const cacheWriteTokens = matchingTurns.reduce((a, t) => a + (t.cacheWriteTokens || 0), 0);
+    const outputTokens = matchingTurns.reduce((a, t) => a + (t.outputTokens || 0), 0);
+    const thinkingTokens = matchingTurns.reduce((a, t) => a + (t.thinkingTokens || 0), 0);
+    const totalTokens = matchingTurns.reduce((a, t) => a + (t.totalTokens || 0), 0);
+    const usd = Number(matchingTurns.reduce((a, t) => a + (t.usd || 0), 0).toFixed(4));
+    const quotaUnits = Number(matchingTurns.reduce((a, t) => a + (t.quotaUnits || 0), 0).toFixed(2));
+    const peakContextTokens = Math.max(0, ...matchingTurns.map((t) => t.contextTokens || 0));
+    const promptAll = inputTokens + cacheReadTokens + cacheWriteTokens;
+    const cacheHitRate = promptAll > 0 ? Number((cacheReadTokens / promptAll).toFixed(2)) : 0;
+
+    const snowTurns = matchingTurns.filter((t) => t.warnings?.includes('snowball')).length;
+    const penalty =
+      Math.min(35, (snowTurns / Math.max(1, matchingTurns.length)) * 50) +
+      Math.min(30, Math.max(0, 0.72 - cacheHitRate) * 48) +
+      Math.min(20, matchingTurns.filter((t) => t.warnings?.includes('overkill')).length * 5) +
+      Math.min(15, matchingTurns.filter((t) => t.warnings?.includes('tool-bloat')).length * 6);
+    const efficiencyScore = Math.max(15, Math.min(100, Math.round(100 - penalty)));
+    const grade = efficiencyScore >= 90 ? 'A' : efficiencyScore >= 80 ? 'B' : efficiencyScore >= 68 ? 'C' : efficiencyScore >= 54 ? 'D' : 'F';
+
+    sessions.push({
+      ...s,
+      turnCount: matchingTurns.length,
+      inputTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+      outputTokens,
+      thinkingTokens,
+      totalTokens,
+      usd,
+      quotaUnits,
+      peakContextTokens,
+      cacheHitRate,
+      efficiencyScore,
+      grade,
+      turns: matchingTurns,
+    });
+    allFilteredTurns.push(...matchingTurns);
+  }
+
+  allFilteredTurns.sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
 
   const totals = {
     sessions: sessions.length,
-    turns: sessions.reduce((a, s) => a + s.turnCount, 0),
+    turns: allFilteredTurns.length,
     inputTokens: sessions.reduce((a, s) => a + s.inputTokens, 0),
     cacheReadTokens: sessions.reduce((a, s) => a + s.cacheReadTokens, 0),
     cacheWriteTokens: sessions.reduce((a, s) => a + (s.cacheWriteTokens || 0), 0),
@@ -132,10 +314,12 @@ function getFilteredAnalysis() {
   const promptAll = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
   totals.cacheHitRate = promptAll > 0 ? totals.cacheReadTokens / promptAll : 0;
 
-  // Rebuild providers, models, and timeline strictly from filtered sessions
+  // Rebuild providers, models, tools, and timeline strictly from filtered turns
   const pMap = new Map();
   const mMap = new Map();
   const hMap = new Map();
+  const toolMap = new Map();
+
   for (const s of sessions) {
     const pCur = pMap.get(s.provider) || {
       id: s.provider,
@@ -164,6 +348,17 @@ function getFilteredAnalysis() {
       hCur.usd = Number((hCur.usd + t.usd).toFixed(4));
       hCur.turns += 1;
       hMap.set(hk, hCur);
+
+      const tcs = t.toolCalls || [];
+      const perBytes = tcs.length > 0 ? Math.round((t.toolOutputBytes || 0) / tcs.length) : 0;
+      for (const tc of tcs) {
+        const cur = toolMap.get(tc.name) || { name: tc.name, calls: 0, outputBytes: 0, estContextTokens: 0, providers: new Set() };
+        cur.calls++;
+        cur.outputBytes += perBytes;
+        cur.estContextTokens += Math.round(perBytes / 4);
+        cur.providers.add(s.provider);
+        toolMap.set(tc.name, cur);
+      }
     }
   }
 
@@ -172,12 +367,32 @@ function getFilteredAnalysis() {
     .sort((a, b) => b.totalTokens - a.totalTokens);
   const models = [...mMap.values()].sort((a, b) => b.usd - a.usd || b.totalTokens - a.totalTokens);
   const timeline = [...hMap.values()].sort((a, b) => a.hour.localeCompare(b.hour));
-  const tools = (full.tools || []).filter((t) => !hasProvider || t.providers?.includes(state.providerFilter));
+  const tools = [...toolMap.values()]
+    .map((t) => ({ ...t, providers: [...t.providers] }))
+    .sort((a, b) => b.outputBytes - a.outputBytes || b.calls - a.calls)
+    .slice(0, 12);
 
-  // Use exact per-provider diagnostic breakdown (never fake-scale diagnostics from other tools!)
+  // Filter diagnostics accurately by provider AND time window (never over-report past filtered totals)
   const filteredDiagnostics = [];
+  const hasTimeFilter = Boolean(cutoffMs || dayFilter);
   for (const d of full.diagnostics || []) {
-    if (hasProvider) {
+    const warnKey = DIAG_WARNING_KEY[d.code];
+    if (hasTimeFilter && warnKey) {
+      const matching = allFilteredTurns.filter((t) => t.warnings?.includes(warnKey));
+      if (matching.length === 0) continue;
+      const baseTurns = hasProvider ? (d.byProvider?.[state.providerFilter]?.turns || d.affectedTurns) : d.affectedTurns;
+      const baseTok = hasProvider ? (d.byProvider?.[state.providerFilter]?.estimatedTokensSaved || 0) : d.estimatedTokensSaved;
+      const baseUsd = hasProvider ? (d.byProvider?.[state.providerFilter]?.estimatedUsdSaved || 0) : d.estimatedUsdSaved;
+      const baseQuota = hasProvider ? (d.byProvider?.[state.providerFilter]?.estimatedQuotaSaved || 0) : d.estimatedQuotaSaved;
+      const ratio = baseTurns > 0 ? Math.min(1, matching.length / baseTurns) : 1;
+      filteredDiagnostics.push({
+        ...d,
+        affectedTurns: matching.length,
+        estimatedTokensSaved: Math.min(totals.totalTokens, Math.round(baseTok * ratio)),
+        estimatedUsdSaved: Number(Math.min(totals.totalUsd, baseUsd * ratio).toFixed(4)),
+        estimatedQuotaSaved: Number(Math.min(totals.quotaUnits, baseQuota * ratio).toFixed(2)),
+      });
+    } else if (hasProvider) {
       const pStats = d.byProvider?.[state.providerFilter];
       if (!pStats || pStats.turns === 0) continue;
       filteredDiagnostics.push({
@@ -192,18 +407,33 @@ function getFilteredAnalysis() {
     }
   }
 
-  const avgScore = sessions.length
-    ? Math.round(sessions.reduce((a, s) => a + (s.efficiencyScore || 75), 0) / sessions.length)
-    : 100;
-  const estSavings = computeLocalWhatIf({ totals, sessions });
+  const potentialTokensSaved = Math.min(
+    Math.round(totals.totalTokens * 0.72),
+    filteredDiagnostics.reduce((sum, d) => sum + (d.estimatedTokensSaved || 0), 0),
+  );
+  const potentialUsdSaved = Number(
+    Math.min(totals.totalUsd * 0.72, filteredDiagnostics.reduce((sum, d) => sum + (d.estimatedUsdSaved || 0), 0)).toFixed(4),
+  );
+  const potentialQuotaSaved = Number(
+    Math.min(totals.quotaUnits * 0.72, filteredDiagnostics.reduce((sum, d) => sum + (d.estimatedQuotaSaved || 0), 0)).toFixed(2),
+  );
+  const wasteRatio = totals.totalTokens > 0 ? potentialTokensSaved / totals.totalTokens : 0;
+  const score =
+    totals.turns === 0
+      ? 100
+      : Math.max(18, Math.min(99, Math.round(100 - wasteRatio * 72 - Math.max(0, 0.7 - totals.cacheHitRate) * 28)));
+
   const efficiency = {
-    score: avgScore,
-    grade: avgScore >= 90 ? 'A' : avgScore >= 80 ? 'B' : avgScore >= 68 ? 'C' : avgScore >= 54 ? 'D' : 'F',
-    potentialTokensSaved: Math.round(totals.totalTokens * (estSavings.savedPct / 100)),
-    potentialUsdSaved: Number(estSavings.savedUsd.toFixed(4)),
-    potentialQuotaSaved: Number((totals.quotaUnits * (estSavings.savedPct / 100)).toFixed(2)),
-    potentialSavingsPct: estSavings.savedPct,
-    quotaExtensionMultiplier: estSavings.quotaMultiplier,
+    score,
+    grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 68 ? 'C' : score >= 54 ? 'D' : 'F',
+    potentialTokensSaved,
+    potentialUsdSaved,
+    potentialQuotaSaved,
+    potentialSavingsPct: totals.totalTokens > 0 ? Number(((potentialTokensSaved / totals.totalTokens) * 100).toFixed(2)) : 0,
+    quotaExtensionMultiplier:
+      totals.quotaUnits > 0 && totals.quotaUnits > potentialQuotaSaved
+        ? Number((totals.quotaUnits / (totals.quotaUnits - potentialQuotaSaved)).toFixed(2))
+        : 1,
   };
 
   return {
@@ -211,13 +441,13 @@ function getFilteredAnalysis() {
     totals,
     efficiency,
     sessions,
-    recentTurns,
+    recentTurns: allFilteredTurns.slice(0, 60),
     providers,
     models,
     tools,
     timeline,
     diagnostics: filteredDiagnostics,
-    _allowedCount: allowedSessionIds.size,
+    rolling5h: computeClientRolling5h(sessions, compactThreshold),
   };
 }
 
@@ -232,16 +462,36 @@ function renderAll() {
   $('liveStatusText').textContent =
     payload.mode === 'imported' ? 'Local File' : isLive ? 'Live' : 'Demo';
 
+  // Hide simulator in Live mode so users never accidentally overwrite live local logs
+  const simBtn = $('btnSimulateOne');
+  if (simBtn) simBtn.classList.toggle('hidden', isLive);
+
+  // Sync topbar selects & sources pill
+  $('providerSelect').value = state.providerFilter;
+  $('dateRangeSelect').value = state.dateRangeDays;
+  const detectedSources = (payload.sources || []).filter((s) => s.detected || s.sessionsParsed > 0).length;
+  const totalSources = (payload.sources || []).length || 8;
+  $('sourcesCountText').textContent = `${detectedSources}/${totalSources} Tools`;
+
   $('badgeFindings').textContent = String(analysis.diagnostics.length);
   $('btnSafeView').classList.toggle('active-safe', state.safeView);
   $('btnSafeView').setAttribute('aria-pressed', String(state.safeView));
   $('btnSafeView').textContent = state.safeView ? 'Safe View: ON' : 'Safe View';
 
+  // Sync default ignore filename from detected tools
+  const recIgnore = payload.fixArtifacts?.recommendedIgnoreFiles?.[0];
+  if (recIgnore && !state._userPickedIgnore) {
+    state.ignoreTarget = recIgnore;
+    const sel = $('ignoreTargetSelect');
+    if (sel) sel.value = recIgnore;
+  }
+
+  renderFilterBar(payload);
   renderHero(analysis);
   renderKpis(analysis);
   renderSnowballChart(analysis);
   renderBreakdown(analysis);
-  renderPromptList(analysis.recentTurns.slice(0, 6));
+  renderPromptList(analysis.recentTurns);
   renderWhatIf(analysis);
   renderDiagnostics(analysis);
   renderAutoFix(payload);
@@ -251,26 +501,112 @@ function renderAll() {
   state.lastTurnIds = new Set(analysis.recentTurns.map((t) => t.id));
 }
 
+function renderFilterBar(payload) {
+  const bar = $('activeFilterBar');
+  const chips = [];
+
+  if (payload.mode === 'imported') {
+    chips.push('<span class="filter-chip">Source: Private Local File</span>');
+  }
+  if (state.providerFilter !== 'all') {
+    const meta = payload.providerMeta?.[state.providerFilter];
+    chips.push(`<span class="filter-chip">Tool: ${esc(meta?.name || state.providerFilter)}</span>`);
+  }
+  if (state.dateRangeDays !== 'all') {
+    const labels = { '1': 'Last 24h', '7': 'Last 7 days', '30': 'Last 30 days' };
+    chips.push(`<span class="filter-chip">Range: ${labels[state.dateRangeDays] || `${state.dateRangeDays}d`}</span>`);
+  }
+  if (state.selectedDay) {
+    chips.push(`<span class="filter-chip">Day: ${esc(state.selectedDay)}</span>`);
+  }
+
+  if (chips.length === 0) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+
+  const returnBtn =
+    payload.mode === 'imported'
+      ? '<button type="button" class="filter-clear-btn" id="btnExitImport">Return to Live/Demo</button>'
+      : '';
+  const clearFiltersBtn =
+    state.providerFilter !== 'all' || state.dateRangeDays !== 'all' || state.selectedDay
+      ? '<button type="button" class="filter-clear-btn" id="btnClearFilters">Clear filters</button>'
+      : '';
+
+  bar.classList.remove('hidden');
+  bar.innerHTML = `
+    <div class="filter-chips">
+      <strong style="font-size:0.78rem;color:var(--sky)">Active View:</strong>
+      ${chips.join('')}
+    </div>
+    <div class="head-actions">
+      ${clearFiltersBtn}
+      ${returnBtn}
+    </div>
+  `;
+
+  $('btnClearFilters')?.addEventListener('click', () => {
+    state.providerFilter = 'all';
+    state.dateRangeDays = 'all';
+    state.selectedDay = null;
+    state.selectedSessionId = null;
+    renderAll();
+  });
+
+  $('btnExitImport')?.addEventListener('click', async () => {
+    if (window.__TOKENLENS_SNAPSHOT__) {
+      state.payload = structuredClone(state.initialSnapshot);
+      state.selectedSessionId = null;
+      renderAll();
+      showToast('Returned to demo view');
+      return;
+    }
+    try {
+      const res = await fetch('/api/snapshot');
+      if (res.ok) {
+        state.payload = await res.json();
+        state.selectedSessionId = null;
+        renderAll();
+        showToast('Returned to local live view');
+      }
+    } catch {
+      showToast('Could not reload local snapshot');
+    }
+  });
+}
+
 function renderHero(analysis) {
   const t = analysis.totals;
   const e = analysis.efficiency;
 
   if (t.turns === 0) {
+    const hasFilters = state.providerFilter !== 'all' || state.dateRangeDays !== 'all' || Boolean(state.selectedDay);
     $('heroVerdict').innerHTML = `
       <div>
-        <div class="hero-eyebrow">WAITING FOR LOGS</div>
-        <h1 class="hero-title">No local AI transcripts found yet.</h1>
-        <p class="hero-sub">Drop any Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Cline, OpenCode, or Aider log file here, or switch to Demo Mode to explore.</p>
+        <div class="hero-eyebrow">${hasFilters ? 'NO MATCHING ACTIVITY' : 'WAITING FOR LOGS'}</div>
+        <h1 class="hero-title">${hasFilters ? 'No turns match your current filters.' : 'No local AI transcripts found yet.'}</h1>
+        <p class="hero-sub">${
+          hasFilters
+            ? 'Clear the tool or date filter above to see all tracked usage.'
+            : 'Drop any Claude Code, Codex, Antigravity, Gemini CLI, Cursor, Cline, OpenCode, or Aider log file here, or switch to Demo Mode to explore.'
+        }</p>
       </div>
       <div class="hero-right">
         <div class="hero-buttons">
-          <button type="button" class="btn-primary" id="btnHeroDrop">Drop Own Log</button>
-          <button type="button" class="btn-subtle" id="btnHeroDemo">Try Demo Mode</button>
+          ${hasFilters ? '<button type="button" class="btn-primary" id="btnHeroClear">Clear Filters</button>' : '<button type="button" class="btn-primary" id="btnHeroDrop">Drop Own Log</button><button type="button" class="btn-subtle" id="btnHeroDemo">Try Demo Mode</button>'}
         </div>
       </div>
     `;
-    $('btnHeroDrop').addEventListener('click', () => $('fileDropInput').click());
-    $('btnHeroDemo').addEventListener('click', () => $('btnModeBadge').click());
+    $('btnHeroClear')?.addEventListener('click', () => {
+      state.providerFilter = 'all';
+      state.dateRangeDays = 'all';
+      state.selectedDay = null;
+      renderAll();
+    });
+    $('btnHeroDrop')?.addEventListener('click', () => $('fileDropInput').click());
+    $('btnHeroDemo')?.addEventListener('click', () => $('btnModeBadge').click());
     return;
   }
 
@@ -289,11 +625,32 @@ function renderHero(analysis) {
       : `${Math.round(t.cacheHitRate * 100)}% of input tokens hit prompt cache across ${t.turns} turns.`;
 
   const active5h = analysis.rolling5h?.activeBlock;
-  const remH = active5h ? Math.floor(active5h.remainingMinutes / 60) : 0;
-  const remM = active5h ? String(active5h.remainingMinutes % 60).padStart(2, '0') : '00';
-  const quotaLine = active5h
-    ? `5h window: <strong>${fmtTokens(active5h.totalTokens)}</strong> (${fmtTokens(active5h.tokensPerMinute)}/min) · resets in <strong>${remH}h ${remM}m</strong>`
-    : `5h window est.: <strong>${usedPct}%</strong> used → <span style="color:var(--emerald)">${optPct}% optimized</span>`;
+  let quotaHtml;
+  if (active5h) {
+    const remH = Math.floor(active5h.remainingMinutes / 60);
+    const remM = String(active5h.remainingMinutes % 60).padStart(2, '0');
+    const barPct = Math.max(6, Math.min(100, Math.round(active5h.windowElapsedPct || 0)));
+    const compactPill = active5h.needsCompact
+      ? '<span class="tag">/compact now</span>'
+      : '<span class="tag good">Healthy ctx</span>';
+    quotaHtml = `
+      <div class="quota-meter">
+        <div class="quota-meter-top">
+          <span>5h window: <strong>${fmtTokens(active5h.totalTokens)}</strong> (${fmtTokens(active5h.tokensPerMinute)}/min)</span>
+          ${compactPill}
+        </div>
+        <div class="track" style="height:6px">
+          <div class="fill" style="width:${barPct}%;background:${active5h.needsCompact ? 'var(--amber)' : 'var(--sky)'}"></div>
+        </div>
+        <div class="quota-meter-sub">
+          <span>${fmtUsd(active5h.usd)} used · est. ${fmtUsd(active5h.projectedUsd)}/5h</span>
+          <span>resets in <strong>${remH}h ${remM}m</strong></span>
+        </div>
+      </div>
+    `;
+  } else {
+    quotaHtml = `<div class="quota-inline">5h window est.: <strong>${usedPct}%</strong> used → <span style="color:var(--emerald)">${optPct}% optimized</span></div>`;
+  }
 
   $('heroVerdict').innerHTML = `
     <div>
@@ -307,7 +664,7 @@ function renderHero(analysis) {
         <button type="button" class="btn-subtle" id="btnHeroShare">Share Card</button>
         <button type="button" class="btn-subtle" id="btnHeroDrop">Drop Log</button>
       </div>
-      <div class="quota-inline">${quotaLine}</div>
+      ${quotaHtml}
     </div>
   `;
 
@@ -338,7 +695,7 @@ function renderKpis(analysis) {
         <span class="kpi-val" style="color:${gradeColor}">${e.score}<small style="font-size:1rem;opacity:0.65">/100</small></span>
         <span class="grade grade-${e.grade}">${e.grade}</span>
       </div>
-      <div class="kpi-note">${analysis.diagnostics.length} avoidable waste patterns found</div>
+      <div class="kpi-note">${analysis.diagnostics.length} avoidable waste pattern${analysis.diagnostics.length === 1 ? '' : 's'} found</div>
     </div>
 
     <div class="kpi-card">
@@ -403,14 +760,23 @@ function renderSnowballChart(analysis) {
     `;
   });
 
+  // Thin out X-axis labels cleanly on long sessions so labels never collide
+  const labelStep = Math.max(1, Math.ceil(turns.length / 10));
   const dots = pts
     .map((p) => {
       const hot = p.turn.contextTokens > threshold;
+      const showLabel = p.idx === 0 || p.idx === turns.length - 1 || p.idx % labelStep === 0;
+      const avoidLastOverlap =
+        p.idx !== turns.length - 1 && turns.length > 10 && turns.length - 1 - p.idx < Math.ceil(labelStep * 0.6);
+      const labelEl =
+        showLabel && !avoidLastOverlap
+          ? `<text x="${p.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">T${p.idx + 1}</text>`
+          : '';
       return `
         <g class="chart-pt" data-turn-idx="${p.idx}" style="cursor:pointer">
           <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="12" fill="transparent" />
           <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${hot ? 5 : 4}" fill="${hot ? '#fb7185' : '#38bdf8'}" stroke="var(--surface)" stroke-width="2" />
-          <text x="${p.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="var(--mono)">T${p.idx + 1}</text>
+          ${labelEl}
         </g>
       `;
     })
@@ -449,35 +815,57 @@ function renderSnowballChart(analysis) {
       tooltip.style.top = '8px';
     });
     node.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
-    node.addEventListener('click', () => openTurnDialog(turns[Number(node.dataset.turnIdx)], Number(node.dataset.turnIdx)));
+    node.addEventListener('click', () => openTurnDialog(turns, Number(node.dataset.turnIdx)));
   });
 }
 
 function renderBreakdown(analysis) {
   const container = $('breakdownList');
+  const hint = $('breakdownHint');
   document.querySelectorAll('[data-breakdown]').forEach((b) => {
     b.classList.toggle('active', b.dataset.breakdown === state.breakdownView);
   });
 
   if (state.breakdownView === 'provider') {
+    if (hint) hint.textContent = 'Click any tool bar to filter the dashboard';
     const list = analysis.providers || [];
+    if (!list.length) {
+      container.innerHTML = '<p class="muted">No provider activity for this filter.</p>';
+      return;
+    }
     const maxV = Math.max(1, ...list.map((p) => p.totalTokens));
     container.innerHTML = list
-      .map((p) => `
-        <div class="bar-row">
-          <div class="bar-row-top">
-            <span class="bar-label"><i class="dot" style="background:${safeColor(p.color)}"></i>${esc(p.name)}</span>
-            <span class="bar-num"><strong>${Math.round(p.sharePct)}%</strong> · ${fmtTokens(p.totalTokens)} · ${fmtUsd(p.usd)}</span>
-          </div>
-          <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((p.totalTokens / maxV) * 100))}%;background:${safeColor(p.color)}"></div></div>
-        </div>
-      `)
+      .map((p) => {
+        const selected = state.providerFilter === p.id;
+        return `
+          <button type="button" class="bar-row is-clickable ${selected ? 'is-selected' : ''}" data-filter-provider="${esc(p.id)}" title="Click to filter dashboard to ${esc(p.name)}">
+            <div class="bar-row-top">
+              <span class="bar-label"><i class="dot" style="background:${safeColor(p.color)}"></i>${esc(p.name)}</span>
+              <span class="bar-num"><strong>${Math.round(p.sharePct)}%</strong> · ${fmtTokens(p.totalTokens)} · ${fmtUsd(p.usd)}</span>
+            </div>
+            <div class="track"><div class="fill" style="width:${Math.max(5, Math.round((p.totalTokens / maxV) * 100))}%;background:${safeColor(p.color)}"></div></div>
+          </button>
+        `;
+      })
       .join('');
+    container.querySelectorAll('[data-filter-provider]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.filterProvider;
+        state.providerFilter = state.providerFilter === pid ? 'all' : pid;
+        state.selectedSessionId = null;
+        renderAll();
+      });
+    });
     return;
   }
 
   if (state.breakdownView === 'model') {
-    const list = (analysis.models || []).slice(0, 5);
+    if (hint) hint.textContent = 'Top models by estimated cost & token volume';
+    const list = (analysis.models || []).slice(0, 6);
+    if (!list.length) {
+      container.innerHTML = '<p class="muted">No model activity for this filter.</p>';
+      return;
+    }
     const maxV = Math.max(1, ...list.map((m) => m.totalTokens));
     container.innerHTML = list
       .map((m) => {
@@ -497,6 +885,7 @@ function renderBreakdown(analysis) {
   }
 
   if (state.breakdownView === 'trend') {
+    if (hint) hint.textContent = 'Hourly token burn across recent activity';
     const pts = (analysis.timeline || []).slice(-12);
     if (!pts.length) {
       container.innerHTML = '<p class="muted">No timeline buckets available for this filter.</p>';
@@ -525,11 +914,15 @@ function renderBreakdown(analysis) {
   }
 
   if (state.breakdownView === 'heatmap') {
+    if (hint) hint.textContent = 'Click any active day to filter the dashboard to that date';
+    // Build heatmap from unfiltered-by-day sessions (so clicking a day doesn't hide the other 69 days!)
+    const sourceSessions = (state.payload.analysis?.sessions || []).filter(
+      (s) => state.providerFilter === 'all' || s.provider === state.providerFilter,
+    );
     const byDay = new Map();
-    for (const s of analysis.sessions || []) {
+    for (const s of sourceSessions) {
       for (const t of s.turns || []) {
-        const dt = new Date(Date.parse(t.timestamp) || Date.now());
-        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const key = toLocalDayKey(t.timestamp);
         const cur = byDay.get(key) || { tokens: 0, usd: 0, turns: 0 };
         cur.tokens += t.totalTokens || 0;
         cur.usd += t.usd || 0;
@@ -547,7 +940,7 @@ function renderBreakdown(analysis) {
 
     for (let i = totalDays - 1; i >= 0; i--) {
       const d = new Date(today.getTime() - i * 86_400_000);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const key = toLocalDayKey(d.getTime());
       const stats = byDay.get(key) || { tokens: 0, usd: 0, turns: 0 };
       if (stats.tokens > maxDayTok) maxDayTok = stats.tokens;
       if (stats.turns > 0) activeDays++;
@@ -561,32 +954,43 @@ function renderBreakdown(analysis) {
         const tip = c.turns > 0
           ? `${c.key}: ${fmtTokens(c.tokens)} tok · ${fmtUsd(c.usd)} (${c.turns} turns)`
           : `${c.key}: no activity`;
-        return `<span class="hm-cell hm-${lvl}" title="${esc(tip)}" aria-label="${esc(tip)}"></span>`;
+        const isSelected = state.selectedDay === c.key;
+        return `<button type="button" class="hm-cell hm-${lvl} ${isSelected ? 'is-selected' : ''}" data-hm-day="${esc(c.key)}" title="${esc(tip)}" aria-label="${esc(tip)}"></button>`;
       })
       .join('');
 
     container.innerHTML = `
       <div class="heatmap-wrap">
-        <div class="heatmap-grid" role="img" aria-label="Daily token usage heatmap over the last 10 weeks">${gridHtml}</div>
+        <div class="heatmap-grid" role="group" aria-label="Daily token usage heatmap over the last 10 weeks">${gridHtml}</div>
         <div class="heatmap-foot">
           <span><strong>${activeDays}</strong> active day${activeDays === 1 ? '' : 's'} in last 10 weeks</span>
           <span class="heatmap-legend">
             Less
-            <span class="hm-cell hm-0"></span>
-            <span class="hm-cell hm-1"></span>
-            <span class="hm-cell hm-2"></span>
-            <span class="hm-cell hm-3"></span>
-            <span class="hm-cell hm-4"></span>
+            <span class="hm-cell hm-0" aria-hidden="true"></span>
+            <span class="hm-cell hm-1" aria-hidden="true"></span>
+            <span class="hm-cell hm-2" aria-hidden="true"></span>
+            <span class="hm-cell hm-3" aria-hidden="true"></span>
+            <span class="hm-cell hm-4" aria-hidden="true"></span>
             More
           </span>
         </div>
       </div>
     `;
+
+    container.querySelectorAll('[data-hm-day]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const day = cell.dataset.hmDay;
+        state.selectedDay = state.selectedDay === day ? null : day;
+        state.selectedSessionId = null;
+        renderAll();
+      });
+    });
     return;
   }
 
   // Tool output bloat
-  const list = (analysis.tools || []).slice(0, 5);
+  if (hint) hint.textContent = 'Largest tool outputs trapped in context history';
+  const list = (analysis.tools || []).slice(0, 6);
   const maxV = Math.max(1, ...list.map((t) => t.outputBytes || 1));
   container.innerHTML = list.length
     ? list
@@ -603,15 +1007,45 @@ function renderBreakdown(analysis) {
     : '<p class="muted">No large tool outputs recorded.</p>';
 }
 
-function renderPromptList(turns) {
+function renderPromptList(allTurns) {
   const container = $('overviewWaterfall');
-  if (!turns || turns.length === 0) {
-    container.innerHTML = '<p class="muted">No prompts recorded yet.</p>';
+  const footer = $('promptListFooter');
+
+  document.querySelectorAll('[data-prompt-sort]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.promptSort === state.promptSort);
+  });
+  const issuesBtn = $('btnPromptIssuesOnly');
+  if (issuesBtn) {
+    issuesBtn.classList.toggle('active-safe', state.promptIssuesOnly);
+    issuesBtn.setAttribute('aria-pressed', String(state.promptIssuesOnly));
+  }
+
+  const q = state.promptSearch.trim().toLowerCase();
+  let filtered = (allTurns || []).filter((t) => {
+    if (state.promptIssuesOnly && (!t.warnings || t.warnings.length === 0)) return false;
+    if (q) {
+      const hay = `${state.safeView ? '' : t.prompt || ''} ${t.modelLabel || ''} ${t.provider || ''} ${state.safeView ? '' : t.project || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (state.promptSort === 'tokens') {
+    filtered = [...filtered].sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0));
+  } else if (state.promptSort === 'cost') {
+    filtered = [...filtered].sort((a, b) => (b.usd || 0) - (a.usd || 0));
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = '<p class="muted">No prompts match this filter.</p>';
+    footer.classList.add('hidden');
+    footer.innerHTML = '';
     return;
   }
 
-  const maxTok = Math.max(1, ...turns.map((t) => t.totalTokens));
-  container.innerHTML = turns
+  const shown = filtered.slice(0, state.promptLimit);
+  const maxTok = Math.max(1, ...shown.map((t) => t.totalTokens));
+  container.innerHTML = shown
     .map((t, idx) => {
       const meta = state.payload.providerMeta?.[t.provider] || { shortName: t.provider, color: '#38bdf8' };
       const scale = Math.max(12, Math.round((t.totalTokens / maxTok) * 100));
@@ -621,6 +1055,7 @@ function renderPromptList(turns) {
       const isNew = state.lastTurnIds.size > 0 && !state.lastTurnIds.has(t.id);
       const primaryWarn = (t.warnings || [])[0];
       const warnInfo = primaryWarn ? WARNING_INFO[primaryWarn] : null;
+      const extraWarns = (t.warnings || []).length > 1 ? ` <span class="tag amber">+${t.warnings.length - 1}</span>` : '';
 
       return `
         <button type="button" class="prompt-row ${isNew ? 'is-new' : ''}" data-turn-idx="${idx}">
@@ -630,7 +1065,7 @@ function renderPromptList(turns) {
               <span style="display:inline-flex;align-items:center;gap:5px"><i class="dot" style="background:${safeColor(meta.color)}"></i>${esc(meta.shortName || meta.name)}</span>
               <span>${esc(t.modelLabel)}</span>
               <span>${Math.round((t.cacheHitRate || 0) * 100)}% cached</span>
-              ${warnInfo ? `<span class="tag ${warnInfo.cls}">${esc(warnInfo.text)}</span>` : '<span class="tag good">Efficient</span>'}
+              ${warnInfo ? `<span class="tag ${warnInfo.cls}">${esc(warnInfo.text)}</span>${extraWarns}` : '<span class="tag good">Efficient</span>'}
             </div>
             <div class="stacked-mini" aria-hidden="true">
               <span style="width:${freshW.toFixed(1)}%;background:var(--orange)"></span>
@@ -650,9 +1085,35 @@ function renderPromptList(turns) {
   container.querySelectorAll('.prompt-row').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.turnIdx);
-      if (turns[idx]) openTurnDialog(turns[idx], idx);
+      if (shown[idx]) openTurnDialog(shown, idx);
     });
   });
+
+  if (filtered.length > 6) {
+    footer.classList.remove('hidden');
+    const hasMore = shown.length < filtered.length;
+    footer.innerHTML = `
+      <span>Showing <strong>${shown.length}</strong> of <strong>${filtered.length}</strong> prompts</span>
+      <div class="head-actions">
+        ${
+          hasMore
+            ? `<button type="button" class="btn-subtle" id="btnShowMorePrompts">Show ${Math.min(filtered.length, state.promptLimit + 14)}</button>`
+            : `<button type="button" class="btn-subtle" id="btnCollapsePrompts">Show top 6</button>`
+        }
+      </div>
+    `;
+    $('btnShowMorePrompts')?.addEventListener('click', () => {
+      state.promptLimit = Math.min(filtered.length, state.promptLimit + 14);
+      renderPromptList(allTurns);
+    });
+    $('btnCollapsePrompts')?.addEventListener('click', () => {
+      state.promptLimit = 6;
+      renderPromptList(allTurns);
+    });
+  } else {
+    footer.classList.add('hidden');
+    footer.innerHTML = '';
+  }
 }
 
 function computeLocalWhatIf(analysis) {
@@ -738,27 +1199,50 @@ function renderDiagnostics(analysis) {
     return;
   }
 
-  const cardHtml = (d) => `
-    <div class="fix-item">
-      <div>
-        <span class="tag ${d.severity === 'high' ? '' : 'amber'}">${esc(d.code)} · ${esc(d.category)}</span>
-        <h3>${esc(d.title)}</h3>
-        <p>${esc(d.fix)}</p>
+  const cardHtml = (d) => {
+    const examples =
+      !state.safeView && Array.isArray(d.examples) && d.examples.length > 0
+        ? `<div class="fix-examples">${d.examples.slice(0, 2).map((ex) => `<span>• ${esc(ex)}</span>`).join('')}</div>`
+        : '';
+    const quickAction =
+      d.code === 'TL001'
+        ? '<div class="fix-actions"><button type="button" class="btn-subtle btn-copy-handoff">Copy /compact Handoff Prompt</button></div>'
+        : '';
+    return `
+      <div class="fix-item">
+        <div style="flex:1;min-width:260px">
+          <span class="tag ${d.severity === 'high' ? '' : 'amber'}">${esc(d.code)} · ${esc(d.category)}</span>
+          <h3>${esc(d.title)}</h3>
+          <p>${esc(d.fix)}</p>
+          ${examples}
+          ${quickAction}
+        </div>
+        <div class="fix-save">
+          <strong>-${fmtTokens(d.estimatedTokensSaved)} tok</strong>
+          <small>Save ${fmtUsd(d.estimatedUsdSaved)} · ${d.affectedTurns} turns</small>
+        </div>
       </div>
-      <div class="fix-save">
-        <strong>-${fmtTokens(d.estimatedTokensSaved)} tok</strong>
-        <small>Save ${fmtUsd(d.estimatedUsdSaved)} · ${d.affectedTurns} turns</small>
-      </div>
-    </div>
-  `;
+    `;
+  };
 
   const top3 = items.slice(0, 3).map(cardHtml).join('');
   const rest = items.slice(3);
   container.innerHTML =
     top3 +
     (rest.length > 0
-      ? `<details class="details-card card" style="margin:4px 0 0"><summary class="details-summary"><span>Show ${rest.length} more findings</span><span class="muted">Expand</span></summary><div class="details-body" style="padding-top:12px;display:flex;flex-direction:column;gap:10px">${rest.map(cardHtml).join('')}</div></details>`
+      ? `<details class="details-card card" style="margin:4px 0 0"><summary class="details-summary"><span>Show ${rest.length} more finding${rest.length === 1 ? '' : 's'}</span><span class="details-summary-right"><span class="muted">Expand</span><span class="chevron" aria-hidden="true">▾</span></span></summary><div class="details-body" style="padding-top:12px;display:flex;flex-direction:column;gap:10px">${rest.map(cardHtml).join('')}</div></details>`
       : '');
+
+  container.querySelectorAll('.btn-copy-handoff').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(COMPACT_HANDOFF_PROMPT);
+        showToast('Copied /compact handoff prompt');
+      } catch {
+        showToast('Handoff prompt ready');
+      }
+    });
+  });
 }
 
 function renderAutoFix(payload) {
@@ -766,9 +1250,11 @@ function renderAutoFix(payload) {
     agentRulesMarkdown: '# TokenLens Guardrails\n- Run /compact at ~60k tokens.\n- Pass line ranges when reading large files.\n',
     ignoreFileText: 'node_modules/\ndist/\ncoverage/\npackage-lock.json\n',
   };
-  $('btnFixRulesTab').classList.toggle('active', state.fixTab === 'rules');
-  $('btnFixIgnoreTab').classList.toggle('active', state.fixTab === 'ignore');
-  $('autoFixCode').textContent = state.fixTab === 'rules' ? fix.agentRulesMarkdown : fix.ignoreFileText;
+  const isIgnore = state.fixTab === 'ignore';
+  $('btnFixRulesTab').classList.toggle('active', !isIgnore);
+  $('btnFixIgnoreTab').classList.toggle('active', isIgnore);
+  $('ignoreTargetSelect')?.classList.toggle('hidden', !isIgnore);
+  $('autoFixCode').textContent = isIgnore ? fix.ignoreFileText : fix.agentRulesMarkdown;
 }
 
 function renderPromptLab() {
@@ -779,10 +1265,17 @@ function renderPromptLab() {
   $('labPromptTokens').textContent = `~${fmtTokens(promptTokens)} tok`;
 
   const ctx = state.lab.contextTokens;
-  const out = 1_200;
+  const out = state.lab.outputTokens || 1_200;
   const cached = state.lab.cacheWarm ? Math.round(ctx * 0.85) : 0;
   const freshIn = promptTokens + (ctx - cached);
   $('labContextVal').textContent = `${fmtTokens(ctx)} ${ctx > 60_000 ? '(Long chat)' : '(Compact)'}`;
+
+  const outLabel = out <= 250 ? `Short (~${out} tok)` : out >= 3000 ? `Long (~${fmtTokens(out)} tok)` : `Medium (~${fmtTokens(out)} tok)`;
+  const outValEl = $('labOutputVal');
+  if (outValEl) outValEl.textContent = outLabel;
+  document.querySelectorAll('[data-lab-output]').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.labOutput) === out);
+  });
 
   const rows = LAB_MODELS.map((m) => {
     const usd = (freshIn / 1e6) * m.inRate + (cached / 1e6) * m.cacheRate + (out / 1e6) * m.outRate;
@@ -791,13 +1284,18 @@ function renderPromptLab() {
   }).sort((a, b) => b.usd - a.usd);
 
   const maxUsd = Math.max(0.0001, ...rows.map((r) => r.usd));
-  const neon = rows.find((r) => r.id === 'gemini-4-neon-high');
-  const hydro = rows.find((r) => r.id === 'gemini-4-hydrogen');
-  const cutPct = neon && hydro ? Math.round((1 - hydro.usd / Math.max(0.0001, neon.usd)) * 100) : 87;
+
+  // Match the tip dynamically to the user's selected provider (or compare flagship vs fast overall)
+  const providerRows =
+    state.providerFilter !== 'all' ? rows.filter((r) => r.providerId === state.providerFilter) : [];
+  const pairPool = providerRows.length >= 2 ? providerRows : rows;
+  const heavy = pairPool[0];
+  const fast = pairPool[pairPool.length - 1];
+  const cutPct = heavy && fast ? Math.round((1 - fast.usd / Math.max(0.0001, heavy.usd)) * 100) : 87;
 
   const compactNote = ctx > 60_000 ? ` Compacting your ${fmtTokens(ctx)} chat first shrinks context ~${(ctx / 20_000).toFixed(1)}×.` : '';
   $('labVerdict').innerHTML = `
-    <strong>Quick Tip:</strong> Running this turn on <strong>Gemini 4 Hydrogen</strong> instead of <strong>Neon (High)</strong> cuts cost by <strong style="color:var(--emerald)">${cutPct}%</strong> (${fmtUsd(neon.usd)} → ${fmtUsd(hydro.usd)}).${compactNote}
+    <strong>Quick Tip:</strong> Running this turn on <strong>${esc(fast.label)}</strong> instead of <strong>${esc(heavy.label)}</strong> cuts cost by <strong style="color:var(--emerald)">${cutPct}%</strong> (${fmtUsd(heavy.usd)} → ${fmtUsd(fast.usd)}).${compactNote}
   `;
 
   $('labComparisonList').innerHTML = rows
@@ -840,19 +1338,65 @@ function renderSessionsTable(analysis) {
   });
 }
 
-function openTurnDialog(turn, idx = 0) {
+function openTurnDialog(turnsOrTurn, idx = 0) {
+  const turns = Array.isArray(turnsOrTurn) ? turnsOrTurn : [turnsOrTurn];
+  const safeIdx = Math.max(0, Math.min(turns.length - 1, idx));
+  state.dialogContext = { turns, idx: safeIdx };
+  renderTurnDialogBody();
+  const dlg = $('turnDialog');
+  if (!dlg.open) dlg.showModal();
+}
+
+function renderTurnDialogBody() {
+  const { turns, idx } = state.dialogContext;
+  const turn = turns[idx];
+  if (!turn) return;
+
   const meta = state.payload.providerMeta?.[turn.provider] || { name: turn.provider };
   $('dialogKicker').textContent = `${meta.name} · ${turn.modelLabel}`;
   $('dialogTitle').textContent = safePrompt(turn.prompt, idx);
 
   const tips = (turn.warnings || []).map((w) => WARNING_INFO[w]).filter(Boolean);
+  const thinkingChip =
+    turn.thinkingTokens > 0
+      ? ` · Thinking: <strong>${fmtTokens(turn.thinkingTokens)}</strong>`
+      : '';
+  const toolBloatChip =
+    turn.toolOutputBytes > 0
+      ? ` · Tool Output: <strong>${(turn.toolOutputBytes / 1024).toFixed(1)} KB</strong>`
+      : '';
+
+  const toolCalls = turn.toolCalls || [];
+  const toolsHtml =
+    toolCalls.length > 0
+      ? `
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Tools Called (${toolCalls.length})</div>
+          <div class="tool-chips">
+            ${toolCalls
+              .slice(0, 6)
+              .map(
+                (tc) => `
+                  <div class="tool-chip">
+                    <strong>${esc(tc.name)}</strong>
+                    <span class="tool-chip-target">${esc(state.safeView ? '(hidden in Safe View)' : tc.target || '—')}</span>
+                  </div>
+                `,
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
   $('dialogBody').innerHTML = `
     <div class="mini-stats">
       <div class="mini-stat"><small>Fresh Input</small><strong style="color:var(--orange)">${fmtTokens(turn.inputTokens)}</strong></div>
       <div class="mini-stat"><small>Cache Read</small><strong style="color:var(--sky)">${fmtTokens(turn.cacheReadTokens)}</strong></div>
       <div class="mini-stat"><small>Output</small><strong style="color:var(--rose)">${fmtTokens(turn.outputTokens)}</strong></div>
     </div>
-    <div class="muted" style="font-family:var(--mono)">Context: ${fmtTokens(turn.contextTokens)} · Cache Hit: ${Math.round((turn.cacheHitRate || 0) * 100)}% · Est. Cost: ${fmtUsd(turn.usd)}</div>
+    <div class="muted" style="font-family:var(--mono)">Context: ${fmtTokens(turn.contextTokens)} · Cache Hit: ${Math.round((turn.cacheHitRate || 0) * 100)}% · Est. Cost: ${fmtUsd(turn.usd)}${thinkingChip}${toolBloatChip}</div>
+    ${toolsHtml}
     <div class="verdict-pill">
       <strong>How to shrink turns like this:</strong>
       ${
@@ -862,7 +1406,88 @@ function openTurnDialog(turn, idx = 0) {
       }
     </div>
   `;
-  $('turnDialog').showModal();
+
+  const nav = $('dialogNav');
+  if (turns.length > 1) {
+    nav.classList.remove('hidden');
+    $('dialogTurnPos').textContent = `Turn ${idx + 1} of ${turns.length}`;
+    $('btnPrevTurn').disabled = idx <= 0;
+    $('btnNextTurn').disabled = idx >= turns.length - 1;
+  } else {
+    nav.classList.add('hidden');
+  }
+}
+
+function openSourcesDialog() {
+  const sources = state.payload?.sources || [];
+  const metaMap = state.payload?.providerMeta || {};
+
+  $('sourcesDialogBody').innerHTML = sources.length
+    ? `
+        <p class="muted" style="margin-top:0">TokenLens scans these local directories automatically (100% offline). Run <code>npx @dankomaster/tokenlens init</code> to add custom paths.</p>
+        ${sources
+          .map((s) => {
+            const meta = metaMap[s.id] || { name: s.name || s.id, color: '#c084fc' };
+            const statusTag = s.sessionsParsed > 0
+              ? `<span class="tag good">${s.sessionsParsed} session${s.sessionsParsed === 1 ? '' : 's'}</span>`
+              : s.detected
+                ? '<span class="tag amber">Folder found · 0 logs</span>'
+                : '<span class="tag" style="background:var(--surface);color:var(--muted)">Not detected</span>';
+            const pathHint = (s.paths || [])[0] || 'Custom path';
+            return `
+              <div class="source-row">
+                <div style="min-width:0">
+                  <div class="bar-label"><i class="dot" style="background:${safeColor(meta.color)}"></i>${esc(meta.name)}</div>
+                  <div class="source-path">${esc(pathHint)}</div>
+                </div>
+                ${statusTag}
+              </div>
+            `;
+          })
+          .join('')}
+      `
+    : '<p class="muted">Drop any local AI transcript file to inspect it privately in your browser.</p>';
+
+  $('sourcesDialog').showModal();
+}
+
+function exportFilteredCsv() {
+  const a = getFilteredAnalysis();
+  const headers = ['Provider', 'Project', 'Model', 'Turns', 'InputTokens', 'CacheReadTokens', 'OutputTokens', 'PeakContext', 'TotalTokens', 'CacheHitPct', 'EstUsd', 'Grade'];
+  const escCsv = (val) => {
+    let s = String(val ?? '');
+    if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [headers.join(',')];
+  (a.sessions || []).forEach((s, i) => {
+    lines.push(
+      [
+        s.providerName || s.provider,
+        safeProject(s.project, i),
+        s.primaryModel,
+        s.turnCount,
+        s.inputTokens,
+        s.cacheReadTokens,
+        s.outputTokens,
+        s.peakContextTokens,
+        s.totalTokens,
+        Math.round((s.cacheHitRate || 0) * 100),
+        s.usd,
+        s.grade,
+      ]
+        .map(escCsv)
+        .join(','),
+    );
+  });
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'tokenlens-usage.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast('Downloaded tokenlens-usage.csv');
 }
 
 function renderShareCard() {
@@ -987,7 +1612,6 @@ function simulateTurnClientSide(preset) {
   const allIn = analysis.totals.inputTokens + analysis.totals.cacheReadTokens + (analysis.totals.cacheWriteTokens || 0);
   analysis.totals.cacheHitRate = allIn > 0 ? analysis.totals.cacheReadTokens / allIn : 0;
 
-  // Keep provider & model breakdowns synchronized in client-side simulation
   const prov = (analysis.providers || []).find((x) => x.id === p.provider);
   if (prov) {
     prov.totalTokens += totalTokens;
@@ -1021,7 +1645,6 @@ function simulateTurnClientSide(preset) {
     target.cacheHitRate = tIn > 0 ? target.cacheReadTokens / tIn : 0;
   }
 
-  // Append to hourly timeline bucket
   const nowHour = new Date();
   nowHour.setMinutes(0, 0, 0);
   const hk = nowHour.toISOString();
@@ -1034,6 +1657,7 @@ function simulateTurnClientSide(preset) {
     analysis.timeline.push({ hour: hk, totalTokens, usd: p.usd, turns: 1 });
   }
 
+  analysis.rolling5h = computeClientRolling5h(analysis.sessions, analysis.thresholds?.compactContextTokens || 60_000);
   renderAll();
   showToast(`Simulated ${preset} prompt turn`);
 }
@@ -1041,6 +1665,7 @@ function simulateTurnClientSide(preset) {
 // 100% Private In-Browser Log File Parser
 function scrubClientText(str) {
   return String(str || '')
+    .replace(/[A-Za-z]:\\Users\\[^\\/:*?"<>|\r\n]+(?=\\)/gi, '~')
     .replace(/[A-Za-z]:\\Users\\[^\\\s"']+/gi, '~')
     .replace(/\/(?:Users|home)\/[^/\s"']+/gi, '~')
     .replace(
@@ -1051,12 +1676,31 @@ function scrubClientText(str) {
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]');
 }
 
+function safeClientTs(rawTs) {
+  if (rawTs === null || rawTs === undefined || rawTs === '') return new Date().toISOString();
+  const num = Number(rawTs);
+  if (Number.isFinite(num) && num > 0) {
+    const dt = new Date(num);
+    if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+  }
+  const parsed = Date.parse(String(rawTs));
+  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  return new Date().toISOString();
+}
+
+function parseCompactClientNum(str) {
+  const s = String(str || '').replace(/,/g, '').trim().toLowerCase();
+  if (s.endsWith('m')) return Math.round(parseFloat(s) * 1_000_000) || 0;
+  if (s.endsWith('k')) return Math.round(parseFloat(s) * 1_000) || 0;
+  return Math.round(parseFloat(s)) || 0;
+}
+
 function parseDroppedLog(filename, text) {
   const trimmed = text.trim();
   const turns = [];
   let provider = 'custom';
   let currentPrompt = '';
-  const seenClaude = new Set();
+  const claudeById = new Map();
   let lastCodex = '';
   let codexModel = 'gpt-5-codex';
 
@@ -1071,13 +1715,15 @@ function parseDroppedLog(filename, text) {
             currentPrompt = scrubClientText(msg.content || msg.text || '').slice(0, 160);
             continue;
           }
-          const tok = msg.tokens || msg.usage;
+          const tok = msg.tokens || msg.usage || msg.usageMetadata;
           if (!tok) continue;
-          const rawIn = Number(tok.input || tok.inputTokens || 0);
-          const cached = Number(tok.cached || tok.cacheReadTokens || 0);
+          const rawIn = Number(tok.input ?? tok.inputTokens ?? tok.promptTokenCount ?? 0);
+          const cached = Number(tok.cached ?? tok.cacheReadTokens ?? tok.cachedContentTokenCount ?? 0);
           const inp = rawIn >= cached && cached > 0 ? rawIn - cached : rawIn;
-          const out = Number(tok.output || tok.outputTokens || 0);
-          if (inp + cached + out > 0) turns.push(makeClientTurn(provider, msg.model || 'gemini-2.5-pro', currentPrompt, inp, cached, out));
+          const out = Number(tok.output ?? tok.outputTokens ?? tok.candidatesTokenCount ?? 0);
+          if (inp + cached + out > 0) {
+            turns.push(makeClientTurn(provider, msg.model || 'gemini-2.5-pro', currentPrompt, inp, cached, out, safeClientTs(msg.timestamp || msg.createdAt)));
+          }
         }
       } else if (Array.isArray(obj) && obj.some((x) => x?.say === 'api_req_started')) {
         provider = 'cline';
@@ -1089,8 +1735,27 @@ function parseDroppedLog(filename, text) {
               const inp = Number(m.tokensIn || m.inputTokens || 0);
               const cached = Number(m.cacheReads || 0);
               const out = Number(m.tokensOut || m.outputTokens || 0);
-              if (inp + cached + out > 0) turns.push(makeClientTurn(provider, m.model || 'claude-sonnet-4', currentPrompt, inp, cached, out));
+              if (inp + cached + out > 0) {
+                turns.push(makeClientTurn(provider, m.model || 'claude-sonnet-4', currentPrompt, inp, cached, out, safeClientTs(item.ts)));
+              }
             } catch { /* ignore */ }
+          }
+        }
+      } else if (Array.isArray(obj)) {
+        // Cursor or generic JSON array export
+        provider = 'cursor';
+        for (const r of obj) {
+          if (!r || typeof r !== 'object') continue;
+          if (r.role === 'user' && (r.text || r.content)) {
+            currentPrompt = scrubClientText(r.text || r.content).slice(0, 160);
+            continue;
+          }
+          const u = r.usage || r.tokenUsage || r;
+          const inp = Number(u.inputTokens ?? u.input_tokens ?? u.promptTokens ?? 0);
+          const cached = Number(u.cacheReadTokens ?? u.cache_read_tokens ?? u.cachedTokens ?? 0);
+          const out = Number(u.outputTokens ?? u.output_tokens ?? u.completionTokens ?? 0);
+          if (inp + cached + out > 0) {
+            turns.push(makeClientTurn(provider, r.model || u.model || 'claude-sonnet-4', scrubClientText(r.prompt || currentPrompt).slice(0, 160), inp, cached, out, safeClientTs(r.timestamp || r.createdAt)));
           }
         }
       } else if (obj.tokens && (obj.modelID || obj.role === 'assistant')) {
@@ -1099,23 +1764,34 @@ function parseDroppedLog(filename, text) {
         const inp = Number(tok.input || 0);
         const cached = Number(tok.cache?.read || 0);
         const out = Number(tok.output || 0);
-        if (inp + cached + out > 0) turns.push(makeClientTurn(provider, obj.modelID || 'claude-sonnet-4', scrubClientText(obj.summary?.title || ''), inp, cached, out));
+        if (inp + cached + out > 0) {
+          turns.push(makeClientTurn(provider, obj.modelID || 'claude-sonnet-4', scrubClientText(obj.summary?.title || ''), inp, cached, out, safeClientTs(obj.time?.created || obj.timestamp)));
+        }
       }
     } catch { /* fall through */ }
   }
 
   // Try Aider markdown history (.aider.chat.history.md)
-  if (turns.length === 0 && /Tokens:\s*[\d.]+k?\s*sent/i.test(trimmed)) {
+  if (turns.length === 0 && /Tokens:\s*[\d,.]+[km]?\s*sent/i.test(trimmed)) {
     provider = 'aider';
-    const parseK = (s) => (String(s).toLowerCase().endsWith('k') ? Math.round(parseFloat(s) * 1000) : Math.round(parseFloat(s)) || 0);
+    let aiderTs = new Date().toISOString();
+    let aiderModel = 'claude-sonnet-4';
     for (const line of trimmed.split(/\r?\n/)) {
-      if (line.startsWith('#### ')) currentPrompt = scrubClientText(line.slice(5)).slice(0, 160);
-      const m = line.match(/Tokens:\s*([\d.]+k?)\s*sent(?:,\s*([\d.]+k?)\s*cache\s*(?:hit|read))?.*?([\d.]+k?)\s*received/i);
-      if (m) {
-        const sent = parseK(m[1]);
-        const cached = m[2] ? parseK(m[2]) : 0;
-        const out = parseK(m[3]);
-        turns.push(makeClientTurn(provider, 'claude-sonnet-4', currentPrompt, sent >= cached ? sent - cached : sent, cached, out));
+      const startMatch = line.match(/^#\s+aider chat started at\s+(.+)$/i);
+      if (startMatch) { aiderTs = safeClientTs(startMatch[1].trim()); continue; }
+      const modelMatch = line.match(/Main model:\s*([^\s,]+)/i);
+      if (modelMatch) { aiderModel = modelMatch[1].replace(/^[^/]+\//, ''); continue; }
+      if (line.startsWith('#### ')) { currentPrompt = scrubClientText(line.slice(5)).slice(0, 160); continue; }
+      if (/Tokens:/i.test(line) && /sent/i.test(line) && /received/i.test(line)) {
+        const sentM = line.match(/([\d,.]+[km]?)\s*sent/i);
+        const recvM = line.match(/([\d,.]+[km]?)\s*received/i);
+        const cacheM = line.match(/([\d,.]+[km]?)\s*cache\s*(?:hit|read)/i);
+        if (sentM && recvM) {
+          const sent = parseCompactClientNum(sentM[1]);
+          const cached = cacheM ? parseCompactClientNum(cacheM[1]) : 0;
+          const out = parseCompactClientNum(recvM[1]);
+          turns.push(makeClientTurn(provider, aiderModel, currentPrompt, sent >= cached && cached > 0 ? sent - cached : sent, cached, out, aiderTs));
+        }
       }
     }
   }
@@ -1134,16 +1810,30 @@ function parseDroppedLog(filename, text) {
         const inp = Number(row.input_tokens || 0);
         const cached = Number(row.cache_read_tokens || 0);
         const out = Number(row.output_tokens || 0);
-        if (inp + cached + out > 0) turns.push(makeClientTurn(provider, row.model || 'gemini-4-neon-high', currentPrompt, inp, cached, out));
+        if (inp + cached + out > 0) {
+          turns.push(makeClientTurn(provider, row.model || 'gemini-4-neon-high', currentPrompt, inp, cached, out, safeClientTs(row.created_at || row.timestamp)));
+        }
       } else if (row.type === 'user' && typeof row.message?.content === 'string') {
         currentPrompt = scrubClientText(row.message.content).slice(0, 160);
       } else if (row.type === 'assistant' && row.message?.usage) {
         provider = 'claude-code';
         const id = row.message.id || String(turns.length);
-        if (seenClaude.has(id)) continue;
-        seenClaude.add(id);
         const u = row.message.usage;
-        turns.push(makeClientTurn(provider, row.message.model || 'claude-sonnet-4', currentPrompt, Number(u.input_tokens || 0), Number(u.cache_read_input_tokens || 0), Number(u.output_tokens || 0)));
+        const inp = Number(u.input_tokens || 0);
+        const cached = Number(u.cache_read_input_tokens || 0);
+        const out = Number(u.output_tokens || 0);
+        if (claudeById.has(id)) {
+          const existing = claudeById.get(id);
+          existing.inputTokens = Math.max(existing.inputTokens, inp);
+          existing.cacheReadTokens = Math.max(existing.cacheReadTokens, cached);
+          existing.outputTokens = Math.max(existing.outputTokens, out);
+          existing.contextTokens = existing.inputTokens + existing.cacheReadTokens;
+          existing.totalTokens = existing.contextTokens + existing.outputTokens;
+          continue;
+        }
+        const turn = makeClientTurn(provider, row.message.model || 'claude-sonnet-4', currentPrompt, inp, cached, out, safeClientTs(row.timestamp));
+        claudeById.set(id, turn);
+        turns.push(turn);
       } else if (row.type === 'turn_context' && row.payload?.model) {
         codexModel = row.payload.model;
       } else if (row.type === 'event_msg' && row.payload?.type === 'user_message') {
@@ -1158,25 +1848,29 @@ function parseDroppedLog(filename, text) {
         }
         const d = row.payload.info.last_token_usage;
         const cached = Number(d.cached_input_tokens || 0);
-        turns.push(makeClientTurn(provider, codexModel, currentPrompt, Math.max(0, Number(d.input_tokens || 0) - cached), cached, Number(d.output_tokens || 0)));
+        turns.push(makeClientTurn(provider, codexModel, currentPrompt, Math.max(0, Number(d.input_tokens || 0) - cached), cached, Number(d.output_tokens || 0), safeClientTs(row.timestamp)));
       }
     }
   }
   return { filename, provider, turns };
 }
 
-function makeClientTurn(provider, model, prompt, inputTokens, cacheReadTokens, outputTokens) {
+function makeClientTurn(provider, model, prompt, inputTokens, cacheReadTokens, outputTokens, timestamp = new Date().toISOString()) {
   const contextTokens = inputTokens + cacheReadTokens;
   const totalTokens = contextTokens + outputTokens;
   const cacheHitRate = contextTokens > 0 ? cacheReadTokens / contextTokens : 0;
-  const fast = /hydrogen|flash|mini|haiku/i.test(model);
-  const inRate = /opus/i.test(model) ? 15 : fast ? 0.3 : 2.5;
-  const outRate = /opus/i.test(model) ? 75 : fast ? 2.5 : 15;
+  const m = String(model || '').toLowerCase();
+  const fast = /hydrogen|flash|mini|nano|haiku|deepseek-chat|qwen|grok-code/i.test(m);
+  const opusNew = /opus.*4[.-][56]/.test(m);
+  const opusLegacy = /opus/.test(m) && !opusNew;
+  const inRate = opusLegacy ? 15 : opusNew ? 5 : fast ? 0.3 : 2.5;
+  const outRate = opusLegacy ? 75 : opusNew ? 25 : fast ? 2.5 : 15;
   const usd = Number(((inputTokens / 1e6) * inRate + (cacheReadTokens / 1e6) * (inRate * 0.1) + (outputTokens / 1e6) * outRate).toFixed(4));
   const quotaUnits = Number((((inputTokens + cacheReadTokens * 0.1 + outputTokens * 4) / 10_000) * (fast ? 0.5 : 2.6)).toFixed(2));
   const warnings = [];
   if (contextTokens > 60_000) warnings.push('snowball');
   if (contextTokens > 15_000 && cacheHitRate < 0.45) warnings.push('cold-cache');
+  if (!fast && outputTokens > 0 && outputTokens <= 450 && (prompt || '').length <= 140) warnings.push('overkill');
   return {
     id: `imp:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
     provider,
@@ -1186,6 +1880,7 @@ function makeClientTurn(provider, model, prompt, inputTokens, cacheReadTokens, o
     prompt: prompt || '(agent turn)',
     inputTokens,
     cacheReadTokens,
+    cacheWriteTokens: 0,
     outputTokens,
     thinkingTokens: 0,
     contextTokens,
@@ -1196,7 +1891,7 @@ function makeClientTurn(provider, model, prompt, inputTokens, cacheReadTokens, o
     toolCalls: [],
     toolOutputBytes: 0,
     warnings,
-    timestamp: new Date().toISOString(),
+    timestamp,
   };
 }
 
@@ -1216,13 +1911,16 @@ async function handleImportedFiles(fileList) {
     const peak = Math.max(...parsed.turns.map((t) => t.contextTokens));
     const cacheHitRate = inputTokens + cacheReadTokens > 0 ? cacheReadTokens / (inputTokens + cacheReadTokens) : 0;
     const score = Math.max(25, Math.min(98, Math.round(92 - (peak > 60_000 ? 25 : 0) - Math.max(0, 0.7 - cacheHitRate) * 40)));
+    const projName = file.name.replace(/\.(jsonl|json|md)$/i, '');
     sessions.push({
       id: `imp:${file.name}:${Date.now()}`,
       provider: parsed.provider,
       providerName: meta.name,
       providerColor: meta.color,
-      project: file.name.replace(/\.(jsonl|json)$/i, ''),
+      project: projName,
       primaryModel: parsed.turns[0].modelLabel,
+      startedAt: parsed.turns[0].timestamp,
+      updatedAt: parsed.turns[parsed.turns.length - 1].timestamp,
       turnCount: parsed.turns.length,
       inputTokens,
       cacheReadTokens,
@@ -1236,7 +1934,7 @@ async function handleImportedFiles(fileList) {
       quotaUnits,
       efficiencyScore: score,
       grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 68 ? 'C' : score >= 54 ? 'D' : 'F',
-      turns: parsed.turns,
+      turns: parsed.turns.map((t) => ({ ...t, project: projName })),
     });
   }
   if (!sessions.length) {
@@ -1251,11 +1949,11 @@ async function handleImportedFiles(fileList) {
   const avgScore = Math.round(sessions.reduce((a, s) => a + s.efficiencyScore, 0) / sessions.length);
   const pct = Math.max(8, Math.min(68, 100 - avgScore));
 
-  // Rebuild models, timeline, diagnostics & fixArtifacts strictly from dropped files (zero stale demo bleed!)
   const modelMap = new Map();
   const hourMap = new Map();
   const snowballTurns = [];
   const coldTurns = [];
+  const overkillTurns = [];
   for (const t of allTurns) {
     const mKey = t.modelLabel || t.model || 'Unknown';
     const mc = modelMap.get(mKey) || { id: t.model, label: mKey, provider: t.provider, totalTokens: 0, usd: 0 };
@@ -1274,7 +1972,24 @@ async function handleImportedFiles(fileList) {
 
     if (t.warnings?.includes('snowball')) snowballTurns.push(t);
     if (t.warnings?.includes('cold-cache')) coldTurns.push(t);
+    if (t.warnings?.includes('overkill')) overkillTurns.push(t);
   }
+
+  const makeDiagByProv = (arr, tokSave, usdSave) =>
+    Object.fromEntries(
+      [...new Set(arr.map((t) => t.provider))].map((pid) => {
+        const sub = arr.filter((t) => t.provider === pid);
+        return [
+          pid,
+          {
+            turns: sub.length,
+            estimatedTokensSaved: Math.round(tokSave * (sub.length / arr.length)),
+            estimatedUsdSaved: Number((usdSave * (sub.length / arr.length)).toFixed(4)),
+            estimatedQuotaSaved: 0,
+          },
+        ];
+      }),
+    );
 
   const importedDiagnostics = [];
   if (snowballTurns.length > 0) {
@@ -1289,12 +2004,8 @@ async function handleImportedFiles(fileList) {
       affectedTurns: snowballTurns.length,
       estimatedTokensSaved: tokSave,
       estimatedUsdSaved: usdSave,
-      byProvider: Object.fromEntries(
-        [...new Set(snowballTurns.map((t) => t.provider))].map((pid) => {
-          const sub = snowballTurns.filter((t) => t.provider === pid);
-          return [pid, { turns: sub.length, estimatedTokensSaved: Math.round(tokSave * (sub.length / snowballTurns.length)), estimatedUsdSaved: Number((usdSave * (sub.length / snowballTurns.length)).toFixed(4)), estimatedQuotaSaved: 0 }];
-        }),
-      ),
+      examples: snowballTurns.slice(0, 2).map((t) => `${t.project}: hit ${fmtTokens(t.contextTokens)} ctx`),
+      byProvider: makeDiagByProv(snowballTurns, tokSave, usdSave),
     });
   }
   if (coldTurns.length > 0) {
@@ -1309,12 +2020,24 @@ async function handleImportedFiles(fileList) {
       affectedTurns: coldTurns.length,
       estimatedTokensSaved: tokSave,
       estimatedUsdSaved: usdSave,
-      byProvider: Object.fromEntries(
-        [...new Set(coldTurns.map((t) => t.provider))].map((pid) => {
-          const sub = coldTurns.filter((t) => t.provider === pid);
-          return [pid, { turns: sub.length, estimatedTokensSaved: Math.round(tokSave * (sub.length / coldTurns.length)), estimatedUsdSaved: Number((usdSave * (sub.length / coldTurns.length)).toFixed(4)), estimatedQuotaSaved: 0 }];
-        }),
-      ),
+      examples: coldTurns.slice(0, 2).map((t) => `${t.project}: ${fmtTokens(t.inputTokens)} uncached`),
+      byProvider: makeDiagByProv(coldTurns, tokSave, usdSave),
+    });
+  }
+  if (overkillTurns.length > 0) {
+    const tokSave = Math.round(overkillTurns.reduce((a, t) => a + t.totalTokens * 0.3, 0));
+    const usdSave = Number(overkillTurns.reduce((a, t) => a + t.usd * 0.65, 0).toFixed(4));
+    importedDiagnostics.push({
+      code: 'TL003',
+      title: 'Flagship Reasoning Models Used on Simple Turns',
+      severity: 'medium',
+      category: 'Model Routing',
+      fix: 'Switch to Hydrogen, Flash, Haiku, or Mini for quick status checks and small edits.',
+      affectedTurns: overkillTurns.length,
+      estimatedTokensSaved: tokSave,
+      estimatedUsdSaved: usdSave,
+      examples: overkillTurns.slice(0, 2).map((t) => `"${t.prompt.slice(0, 44)}" on ${t.modelLabel}`),
+      byProvider: makeDiagByProv(overkillTurns, tokSave, usdSave),
     });
   }
 
@@ -1326,9 +2049,15 @@ async function handleImportedFiles(fileList) {
         '# TokenLens Guardrails (Generated from Your Local Log)',
         snowballTurns.length ? '- **TL001:** Run `/compact` or open a new chat once context reaches ~60k tokens.' : '- Keep sessions scoped to one sub-task (<15 turns).',
         coldTurns.length ? '- **TL002:** Batch related edits inside 5-minute bursts to keep prompt cache hits high.' : '- Avoid editing root instruction files mid-session.',
+        overkillTurns.length ? '- **TL003:** Use fast models (Hydrogen, Flash, Haiku, Mini) for quick checks and small edits.' : '- Match model tier to task complexity.',
         '- Slice large file reads with explicit line ranges and cap noisy command output.',
       ].join('\n') + '\n',
       ignoreFileText: 'node_modules/\ndist/\nbuild/\ncoverage/\npackage-lock.json\n*.log\n',
+      recommendedIgnoreFiles: sessions.some((s) => s.provider === 'claude-code')
+        ? ['.claudeignore']
+        : sessions.some((s) => s.provider === 'cursor')
+          ? ['.cursorignore']
+          : ['.geminiignore'],
     },
     analysis: {
       ...state.payload.analysis,
@@ -1355,11 +2084,12 @@ async function handleImportedFiles(fileList) {
         quotaExtensionMultiplier: Number((100 / Math.max(25, 100 - pct)).toFixed(2)),
       },
       sessions,
-      recentTurns: [...allTurns].reverse(),
+      recentTurns: [...allTurns].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
       models: [...modelMap.values()].sort((a, b) => b.usd - a.usd || b.totalTokens - a.totalTokens),
       tools: [],
       timeline: [...hourMap.values()].sort((a, b) => a.hour.localeCompare(b.hour)),
       diagnostics: importedDiagnostics,
+      rolling5h: computeClientRolling5h(sessions, 60_000),
       providers: [...new Set(sessions.map((s) => s.provider))].map((pid) => {
         const sub = sessions.filter((s) => s.provider === pid);
         const pt = sub.reduce((a, s) => a + s.totalTokens, 0);
@@ -1367,6 +2097,9 @@ async function handleImportedFiles(fileList) {
       }),
     },
   };
+  state.providerFilter = 'all';
+  state.dateRangeDays = 'all';
+  state.selectedDay = null;
   state.selectedSessionId = sessions[0].id;
   switchTab('overview');
   renderAll();
@@ -1404,6 +2137,12 @@ async function triggerSim(preset) {
   }
 }
 
+function applyTheme(theme) {
+  const t = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', t);
+  $('themeIcon').textContent = t === 'light' ? '☾' : '☀';
+}
+
 function bindEvents() {
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
@@ -1415,25 +2154,13 @@ function bindEvents() {
 
   $('dateRangeSelect').addEventListener('change', (e) => {
     state.dateRangeDays = e.target.value;
+    state.selectedDay = null;
     state.selectedSessionId = null;
     renderAll();
   });
 
-  $('btnExportCsv').addEventListener('click', () => {
-    const a = getFilteredAnalysis();
-    const headers = ['Provider', 'Project', 'Model', 'Turns', 'PeakContext', 'TotalTokens', 'EstUsd', 'Grade'];
-    const escCsv = (v) => (/[",\r\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
-    const lines = [headers.join(',')];
-    (a.sessions || []).forEach((s, i) => {
-      lines.push([s.providerName, safeProject(s.project, i), s.primaryModel, s.turnCount, s.peakContextTokens, s.totalTokens, s.usd, s.grade].map(escCsv).join(','));
-    });
-    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'tokenlens-usage.csv';
-    link.click();
-    showToast('Downloaded tokenlens-usage.csv');
-  });
+  $('btnExportCsv').addEventListener('click', exportFilteredCsv);
+  $('btnShareExportCsv')?.addEventListener('click', exportFilteredCsv);
 
   $('snowballSessionSelect').addEventListener('change', (e) => {
     state.selectedSessionId = e.target.value;
@@ -1447,11 +2174,36 @@ function bindEvents() {
     });
   });
 
+  // Prompts explorer controls
+  $('promptSearchInput')?.addEventListener('input', (e) => {
+    state.promptSearch = e.target.value;
+    state.promptLimit = 6;
+    renderPromptList(getFilteredAnalysis().recentTurns);
+  });
+
+  document.querySelectorAll('[data-prompt-sort]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.promptSort = b.dataset.promptSort;
+      renderPromptList(getFilteredAnalysis().recentTurns);
+    });
+  });
+
+  $('btnPromptIssuesOnly')?.addEventListener('click', () => {
+    state.promptIssuesOnly = !state.promptIssuesOnly;
+    state.promptLimit = 6;
+    renderPromptList(getFilteredAnalysis().recentTurns);
+  });
+
   $('btnSafeView').addEventListener('click', () => {
     state.safeView = !state.safeView;
+    savePref('safeView', state.safeView ? '1' : '0');
     renderAll();
     showToast(state.safeView ? 'Safe View ON — prompts & project names hidden' : 'Safe View OFF');
   });
+
+  $('btnSources')?.addEventListener('click', openSourcesDialog);
+  $('btnCloseSources')?.addEventListener('click', () => $('sourcesDialog').close());
+  $('sourcesDialog')?.addEventListener('click', (e) => { if (e.target === $('sourcesDialog')) $('sourcesDialog').close(); });
 
   $('btnModeBadge').addEventListener('click', async () => {
     if (window.__TOKENLENS_SNAPSHOT__) {
@@ -1475,7 +2227,12 @@ function bindEvents() {
   $('btnSimulateOne').addEventListener('click', () => triggerSim(SIM_PRESETS[simIdx++ % SIM_PRESETS.length]));
   $('btnResetDemo').addEventListener('click', () => triggerSim('reset'));
   $('btnImportFile').addEventListener('click', () => $('fileDropInput').click());
-  $('fileDropInput').addEventListener('change', (e) => handleImportedFiles(e.target.files));
+  $('fileDropInput').addEventListener('change', async (e) => {
+    if (e.target.files?.length) {
+      await handleImportedFiles(e.target.files);
+      e.target.value = '';
+    }
+  });
 
   let dragCount = 0;
   window.addEventListener('dragenter', (e) => { e.preventDefault(); dragCount++; $('dropOverlay').classList.remove('hidden'); });
@@ -1494,15 +2251,21 @@ function bindEvents() {
 
   $('btnFixRulesTab').addEventListener('click', () => { state.fixTab = 'rules'; renderAutoFix(state.payload); });
   $('btnFixIgnoreTab').addEventListener('click', () => { state.fixTab = 'ignore'; renderAutoFix(state.payload); });
+  $('ignoreTargetSelect')?.addEventListener('change', (e) => {
+    state.ignoreTarget = e.target.value;
+    state._userPickedIgnore = true;
+  });
   $('btnCopyFix').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('autoFixCode').textContent || ''); showToast('Copied rules to clipboard'); } catch { showToast('Copy ready'); }
   });
   $('btnDownloadFix').addEventListener('click', () => {
     const blob = new Blob([$('autoFixCode').textContent || ''], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = state.fixTab === 'rules' ? 'TOKENLENS_RULES.md' : '.geminiignore';
+    a.href = url;
+    a.download = state.fixTab === 'rules' ? 'TOKENLENS_RULES.md' : state.ignoreTarget || '.claudeignore';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
   document.querySelectorAll('[data-lab-preset]').forEach((b) => {
@@ -1512,6 +2275,12 @@ function bindEvents() {
       state.lab = { ...p };
       $('labContextSlider').value = String(p.contextTokens);
       $('labCacheWarm').checked = p.cacheWarm;
+      renderPromptLab();
+    });
+  });
+  document.querySelectorAll('[data-lab-output]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.lab.outputTokens = Number(b.dataset.labOutput) || 1_200;
       renderPromptLab();
     });
   });
@@ -1545,20 +2314,66 @@ function bindEvents() {
 
   $('btnCloseDialog').addEventListener('click', () => $('turnDialog').close());
   $('turnDialog').addEventListener('click', (e) => { if (e.target === $('turnDialog')) $('turnDialog').close(); });
+  $('btnPrevTurn')?.addEventListener('click', () => {
+    if (state.dialogContext.idx > 0) {
+      state.dialogContext.idx--;
+      renderTurnDialogBody();
+    }
+  });
+  $('btnNextTurn')?.addEventListener('click', () => {
+    if (state.dialogContext.idx < state.dialogContext.turns.length - 1) {
+      state.dialogContext.idx++;
+      renderTurnDialogBody();
+    }
+  });
 
   $('btnThemeToggle').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', next);
-    $('themeIcon').textContent = next === 'light' ? '☾' : '☀';
+    applyTheme(next);
+    savePref('theme', next);
+  });
+
+  // Keyboard shortcuts (ignored while typing inside form inputs)
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (document.querySelector('dialog[open]')) {
+      if (e.key === 'ArrowLeft' && $('turnDialog').open) $('btnPrevTurn')?.click();
+      if (e.key === 'ArrowRight' && $('turnDialog').open) $('btnNextTurn')?.click();
+      return;
+    }
+    if (e.key === '1') switchTab('overview');
+    else if (e.key === '2') switchTab('savings');
+    else if (e.key === '3') switchTab('lab');
+    else if (e.key.toLowerCase() === 's') $('btnSafeView').click();
+    else if (e.key === '/') {
+      e.preventDefault();
+      switchTab('overview');
+      $('promptSearchInput')?.focus();
+    }
   });
 }
 
 async function boot() {
   bindEvents();
   const params = new URLSearchParams(window.location.search);
+
+  // Restore saved theme or respect OS preference
+  const savedTheme = loadPref('theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') {
+    applyTheme(savedTheme);
+  } else if (window.matchMedia?.('(prefers-color-scheme: light)').matches) {
+    applyTheme('light');
+  }
+
   const initialTab = params.get('tab');
   if (initialTab && ['overview', 'savings', 'lab'].includes(initialTab)) switchTab(initialTab);
-  if (params.has('safe')) state.safeView = true;
+  if (params.has('safe')) {
+    state.safeView = true;
+  } else if (loadPref('safeView') === '1') {
+    state.safeView = true;
+  }
 
   if (window.__TOKENLENS_SNAPSHOT__) {
     state.initialSnapshot = structuredClone(window.__TOKENLENS_SNAPSHOT__);
@@ -1575,6 +2390,8 @@ async function boot() {
   if (params.has('nosse')) return;
   const es = new EventSource('/api/events');
   es.addEventListener('snapshot', (ev) => {
+    // Never clobber a user's private dropped local file with background live polling
+    if (state.payload?.mode === 'imported') return;
     try {
       state.payload = JSON.parse(ev.data);
       renderAll();

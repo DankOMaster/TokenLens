@@ -1,6 +1,6 @@
 {
   "name": "@dankomaster/tokenlens",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "See where your AI coding quota goes and cut token waste by up to 65%. 100% local, zero dependencies.",
   "keywords": [
     "ai-coding",

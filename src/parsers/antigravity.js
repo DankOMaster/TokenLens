@@ -43,6 +43,7 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
   const convId = inferConversationId(filePath);
   const turns = [];
   let currentPrompt = '';
+  let lastTurnPrompt = null;
 
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -73,7 +74,7 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
       const cacheWriteTokens = Math.max(0, Number(row.cache_write_tokens) || 0);
       const outputTokens = Math.max(0, Number(row.output_tokens) || 0);
 
-      if (inputTokens === 0 && cacheReadTokens === 0 && outputTokens === 0) continue;
+      if (inputTokens === 0 && cacheReadTokens === 0 && cacheWriteTokens === 0 && outputTokens === 0) continue;
 
       const thinkingText = typeof row.thinking === 'string' ? row.thinking : '';
       const explicitThinking = Number(row.thinking_tokens ?? row.reasoning_tokens) || 0;
@@ -93,6 +94,9 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
 
       const contextTokens = inputTokens + cacheReadTokens + cacheWriteTokens;
 
+      const isUserTurn = turns.length === 0 || (Boolean(currentPrompt) && currentPrompt !== lastTurnPrompt);
+      lastTurnPrompt = currentPrompt;
+
       turns.push({
         id: `${convId}:${row.step_index ?? turns.length}`,
         sessionId: convId,
@@ -108,7 +112,7 @@ export function parseAntigravityTranscript(filePath, contentOverride = null) {
         contextTokens,
         toolCalls,
         toolOutputBytes: 0,
-        isUserTurn: turns.length === 0 || turns[turns.length - 1].prompt !== currentPrompt,
+        isUserTurn,
       });
     }
   }
@@ -141,17 +145,25 @@ function inferConversationId(filePath) {
 }
 
 function inferProjectFromTurns(turns) {
+  const genericContainers = /^(?:src|dist|build|node_modules|\.git|github|github projects|gitlab|personal|work|oss|clients)$/i;
   for (const turn of turns) {
     for (const tc of turn.toolCalls || []) {
       const target = tc.target || '';
-      const folderMatch = target.match(
-        /[\\/](?:projects|workspace|workspaces|repos|code|dev|work|git|Desktop|Documents|myProjects)[\\/]([^\\/]+)/i,
-      );
-      if (folderMatch && folderMatch[1] && !/^(src|dist|node_modules|\.git)$/i.test(folderMatch[1])) {
-        return folderMatch[1];
+      const srcParent = target.match(/[\\/]([^\\/]+)[\\/](?:src|app|packages|lib|ui|bin|test|tests)[\\/]/i);
+      if (srcParent && srcParent[1] && !genericContainers.test(srcParent[1])) {
+        return srcParent[1];
       }
-      const srcParent = target.match(/[\\/]([^\\/]+)[\\/](?:src|app|packages|lib)[\\/]/i);
-      if (srcParent && srcParent[1]) return srcParent[1];
+      const folderMatch = target.match(
+        /[\\/](?:projects|workspace|workspaces|repos|code|dev|work|git|Desktop|Documents|myProjects)[\\/]([^\\/]+)(?:[\\/]([^\\/]+))?/i,
+      );
+      if (folderMatch && folderMatch[1]) {
+        if (genericContainers.test(folderMatch[1]) && folderMatch[2] && !genericContainers.test(folderMatch[2])) {
+          return folderMatch[2];
+        }
+        if (!genericContainers.test(folderMatch[1])) {
+          return folderMatch[1];
+        }
+      }
     }
   }
   return '';

@@ -1,9 +1,21 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { scanAllSessions } from './parsers/index.js';
-import { analyzeUsage } from './analyzer.js';
+import { aggregateByPeriod, analyzeUsage, computeRollingBlocks } from './analyzer.js';
 import { createDemoSessions } from './demo.js';
 import { generateFixArtifacts } from './fixer.js';
 import { sanitizePayload } from './privacy.js';
 import { formatTokens, formatUsd } from './report.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let PKG_VERSION = '1.4.0';
+try {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+  if (pkg?.version) PKG_VERSION = String(pkg.version);
+} catch {
+  // fallback
+}
 
 const MCP_TOOLS = [
   {
@@ -35,12 +47,55 @@ const MCP_TOOLS = [
   {
     name: 'tokenlens_check_session',
     description:
-      'Check the most recent or heaviest active AI session to advise whether the user should run /compact or switch to a faster model right now.',
+      'Check the most recent and heaviest active AI sessions to advise whether the user should run /compact or switch to a faster model right now.',
     inputSchema: {
       type: 'object',
       properties: {
         provider: { type: 'string', description: 'Optional provider filter' },
         compactThreshold: { type: 'number', description: 'Context token threshold to advise /compact (default 60000)' },
+        demo: { type: 'boolean', description: 'Use built-in demo dataset if true' },
+      },
+    },
+  },
+  {
+    name: 'tokenlens_blocks',
+    description:
+      'Inspect the active 5-hour rolling quota window, live burn rate (tokens/min & $/hr), reset countdown, and projected spend.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        provider: { type: 'string', description: 'Optional provider filter' },
+        windowHours: { type: 'number', description: 'Rolling window size in hours (default 5)' },
+        demo: { type: 'boolean', description: 'Use built-in demo dataset if true' },
+      },
+    },
+  },
+  {
+    name: 'tokenlens_daily',
+    description:
+      'Aggregate local AI coding usage by daily, weekly, or monthly period with optional date bounds.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        granularity: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Aggregation period (default daily)' },
+        since: { type: 'string', description: 'Start date (YYYY-MM-DD or YYYYMMDD)' },
+        until: { type: 'string', description: 'End date (YYYY-MM-DD or YYYYMMDD)' },
+        provider: { type: 'string', description: 'Optional provider filter' },
+        demo: { type: 'boolean', description: 'Use built-in demo dataset if true' },
+      },
+    },
+  },
+  {
+    name: 'tokenlens_sessions',
+    description:
+      'Rank heaviest local AI sessions by tokens, cost, or peak context to spot which chats are burning quota fastest.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sort: { type: 'string', enum: ['tokens', 'cost', 'context'], description: 'Sort order (default tokens)' },
+        limit: { type: 'number', description: 'Maximum sessions to return (default 10)' },
+        provider: { type: 'string', description: 'Optional provider filter' },
+        days: { type: 'number', description: 'Optional lookback window in days' },
         demo: { type: 'boolean', description: 'Use built-in demo dataset if true' },
       },
     },
@@ -69,12 +124,16 @@ export function handleMcpRequest(msg, config) {
       result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'tokenlens', version: '1.3.0' },
+        serverInfo: { name: 'tokenlens', version: PKG_VERSION },
       },
     };
   }
 
   if (method === 'notifications/initialized') return null;
+
+  if (method === 'ping') {
+    return { jsonrpc: '2.0', id, result: {} };
+  }
 
   if (method === 'tools/list') {
     return { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } };
@@ -113,6 +172,7 @@ export function handleMcpRequest(msg, config) {
         grade: e.grade,
         potentialSavingsPct: e.potentialSavingsPct,
         quotaExtensionMultiplier: e.quotaExtensionMultiplier,
+        active5hBlock: analysis.rolling5h?.activeBlock || null,
         providers: analysis.providers.map((p) => ({
           id: p.id,
           name: p.name,
@@ -135,6 +195,7 @@ export function handleMcpRequest(msg, config) {
           estimatedUsdSaved: d.estimatedUsdSaved,
           affectedTurns: d.affectedTurns,
           fix: d.fix,
+          examples: d.examples,
         })),
       });
     }
@@ -145,20 +206,71 @@ export function handleMcpRequest(msg, config) {
       if (!latest) {
         return textResult(id, { status: 'no_sessions', advice: 'No local transcripts found yet.' });
       }
+      const heaviest = [...analysis.sessions].sort((a, b) => (b.peakContextTokens || 0) - (a.peakContextTokens || 0))[0];
       const shouldCompact = latest.peakContextTokens >= threshold;
+      const heaviestNeedsCompact = Boolean(heaviest && heaviest.peakContextTokens >= threshold);
+      const formatSess = (s) => ({
+        provider: s.providerName,
+        project: s.project,
+        primaryModel: s.primaryModel,
+        turns: s.turnCount,
+        peakContextTokens: s.peakContextTokens,
+        cacheHitRatePct: Math.round((s.cacheHitRate || 0) * 100),
+        estimatedUsd: s.usd,
+        grade: s.grade,
+      });
+
       return textResult(id, {
-        provider: latest.providerName,
-        project: latest.project,
-        primaryModel: latest.primaryModel,
-        turns: latest.turnCount,
-        peakContextTokens: latest.peakContextTokens,
-        cacheHitRatePct: Math.round((latest.cacheHitRate || 0) * 100),
-        estimatedUsd: latest.usd,
-        grade: latest.grade,
+        ...formatSess(latest),
         shouldCompact,
+        heaviestSession: heaviest && heaviest.id !== latest.id ? formatSess(heaviest) : undefined,
+        heaviestNeedsCompact,
         advice: shouldCompact
           ? `Context reached ${formatTokens(latest.peakContextTokens)} (>= ${formatTokens(threshold)}). Run /compact or open a fresh session now to cut input burn.`
-          : `Context (${formatTokens(latest.peakContextTokens)}) is below the ${formatTokens(threshold)} /compact threshold. Healthy to continue.`,
+          : heaviestNeedsCompact && heaviest.id !== latest.id
+            ? `Latest session is healthy (${formatTokens(latest.peakContextTokens)} ctx), but ${heaviest.project} (${heaviest.providerName}) hit ${formatTokens(heaviest.peakContextTokens)} ctx — consider running /compact there.`
+            : `Context (${formatTokens(latest.peakContextTokens)}) is below the ${formatTokens(threshold)} /compact threshold. Healthy to continue.`,
+      });
+    }
+
+    if (toolName === 'tokenlens_blocks') {
+      const windowHours = Number(args.windowHours) > 0 ? Number(args.windowHours) : 5;
+      const blockInfo = computeRollingBlocks(analysis, { windowHours });
+      return textResult(id, blockInfo);
+    }
+
+    if (toolName === 'tokenlens_daily') {
+      const granularity = ['daily', 'weekly', 'monthly'].includes(args.granularity) ? args.granularity : 'daily';
+      const rows = aggregateByPeriod(analysis, {
+        granularity,
+        since: args.since || null,
+        until: args.until || null,
+      });
+      return textResult(id, { granularity, periods: rows });
+    }
+
+    if (toolName === 'tokenlens_sessions') {
+      const sort = String(args.sort || 'tokens').toLowerCase();
+      const limit = Math.max(1, Math.min(50, Number(args.limit) || 10));
+      const sorted = [...analysis.sessions];
+      if (sort === 'cost' || sort === 'usd') sorted.sort((a, b) => (b.usd || 0) - (a.usd || 0));
+      else if (sort === 'context' || sort === 'peak') sorted.sort((a, b) => (b.peakContextTokens || 0) - (a.peakContextTokens || 0));
+      else sorted.sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0));
+
+      return textResult(id, {
+        sort,
+        totalSessions: sorted.length,
+        sessions: sorted.slice(0, limit).map((s) => ({
+          provider: s.providerName,
+          project: s.project,
+          primaryModel: s.primaryModel,
+          turns: s.turnCount,
+          peakContextTokens: s.peakContextTokens,
+          totalTokens: s.totalTokens,
+          cacheHitRatePct: Math.round((s.cacheHitRate || 0) * 100),
+          estimatedUsd: s.usd,
+          grade: s.grade,
+        })),
       });
     }
 
@@ -208,6 +320,9 @@ export function startMcpStdioServer(config) {
       try {
         msg = JSON.parse(line);
       } catch {
+        process.stdout.write(
+          JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n',
+        );
         continue;
       }
       const reply = handleMcpRequest(msg, config);

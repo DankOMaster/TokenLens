@@ -23,6 +23,9 @@ export { generateFixArtifacts } from './fixer.js';
 export { renderLiveTuiFrame } from './tui.js';
 export { sanitizePath, redactSensitiveText, sanitizePayload } from './privacy.js';
 export {
+  renderTerminalSummary,
+  renderAuditReport,
+  renderMarkdownSummary,
   renderCsvReport,
   renderShareCard,
   renderPeriodTable,

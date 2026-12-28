@@ -18,6 +18,7 @@ export function parseCodexSession(filePath, contentOverride = null) {
   let lastTotalSignature = '';
 
   const turns = [];
+  let lastTurnPrompt = null;
 
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -90,6 +91,9 @@ export function parseCodexSession(filePath, contentOverride = null) {
 
         if (freshInput === 0 && cached === 0 && output === 0) continue;
 
+        const isUserTurn = turns.length === 0 || (Boolean(currentPrompt) && currentPrompt !== lastTurnPrompt);
+        lastTurnPrompt = currentPrompt;
+
         turns.push({
           id: `${sessionId}:${turns.length}`,
           sessionId,
@@ -105,7 +109,7 @@ export function parseCodexSession(filePath, contentOverride = null) {
           contextTokens: freshInput + cached,
           toolCalls: pendingTools,
           toolOutputBytes: pendingToolBytes,
-          isUserTurn: turns.length === 0 || turns[turns.length - 1].prompt !== currentPrompt,
+          isUserTurn,
         });
 
         pendingTools = [];

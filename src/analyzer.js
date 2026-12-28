@@ -326,12 +326,13 @@ export function analyzeUsage(sessions, options = {}) {
       hourBucket.turns++;
       byHour.set(hourKey, hourBucket);
 
-      // Update model aggregation
+      // Update model aggregation (track per-provider volume so shared models attribute to primary tool)
       const modelKey = cost.pricing.id;
       const mBucket = byModel.get(modelKey) || {
         id: modelKey,
         label: cost.pricing.label,
         provider: session.provider,
+        providerTotals: new Map(),
         tier: cost.pricing.tier,
         turns: 0,
         inputTokens: 0,
@@ -350,6 +351,10 @@ export function analyzeUsage(sessions, options = {}) {
       mBucket.totalTokens += totalTurnTokens;
       mBucket.usd += cost.totalUsd;
       mBucket.quotaUnits += cost.quotaUnits;
+      mBucket.providerTotals.set(
+        session.provider,
+        (mBucket.providerTotals.get(session.provider) || 0) + totalTurnTokens,
+      );
       byModel.set(modelKey, mBucket);
 
       sModels.set(cost.pricing.label, (sModels.get(cost.pricing.label) || 0) + 1);
@@ -521,12 +526,25 @@ export function analyzeUsage(sessions, options = {}) {
     .sort((a, b) => b.totalTokens - a.totalTokens);
 
   const models = [...byModel.values()]
-    .map((m) => ({
-      ...m,
-      usd: round4(m.usd),
-      quotaUnits: round2(m.quotaUnits),
-      sharePct: totals.totalTokens > 0 ? round2((m.totalTokens / totals.totalTokens) * 100) : 0,
-    }))
+    .map((m) => {
+      let topProvider = m.provider;
+      let topTok = -1;
+      for (const [pid, tok] of m.providerTotals.entries()) {
+        if (tok > topTok) {
+          topTok = tok;
+          topProvider = pid;
+        }
+      }
+      const { providerTotals, ...rest } = m;
+      return {
+        ...rest,
+        provider: topProvider,
+        providers: [...providerTotals.keys()],
+        usd: round4(m.usd),
+        quotaUnits: round2(m.quotaUnits),
+        sharePct: totals.totalTokens > 0 ? round2((m.totalTokens / totals.totalTokens) * 100) : 0,
+      };
+    })
     .sort((a, b) => b.usd - a.usd);
 
   const tools = [...byTool.values()]
@@ -698,6 +716,7 @@ export function simulateOptimization(analysis, controls = {}) {
   const routeSimpleTurns = controls.routeSimpleTurns !== false;
   const trimToolOutputs = controls.trimToolOutputs !== false;
   const cacheBoostPct = Math.max(0, Math.min(40, Number(controls.cacheBoostPct ?? 15)));
+  const pricingOverrides = controls.pricingOverrides || {};
 
   const baseTokens = analysis.totals.totalTokens || 0;
   const baseUsd = analysis.totals.totalUsd || 0;
@@ -722,7 +741,7 @@ export function simulateOptimization(analysis, controls = {}) {
 
   for (const session of analysis.sessions || []) {
     for (const turn of session.turns || []) {
-      const pricing = resolveModelPricing(turn.model);
+      const pricing = resolveModelPricing(turn.model, pricingOverrides);
 
       // Compaction simulation
       if (turn.contextTokens > compactAt) {
@@ -735,7 +754,7 @@ export function simulateOptimization(analysis, controls = {}) {
 
       // Simple turn routing
       if (routeSimpleTurns && turn.warnings?.includes('overkill') && pricing.lighterAlternative) {
-        const alt = calculateTurnCost({ ...turn, model: pricing.lighterAlternative });
+        const alt = calculateTurnCost({ ...turn, model: pricing.lighterAlternative }, pricingOverrides);
         savedUsd += Math.max(0, turn.usd - alt.totalUsd);
         savedQuota += Math.max(0, turn.quotaUnits - alt.quotaUnits);
         savedTokens += Math.round(turn.totalTokens * 0.12);
@@ -819,6 +838,7 @@ export function parseDateFilter(raw, endOfDay = false) {
   const dt = endOfDay
     ? new Date(y, m, d, 23, 59, 59, 999)
     : new Date(y, m, d, 0, 0, 0, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m || dt.getDate() !== d) return null;
   const ms = dt.getTime();
   return Number.isFinite(ms) ? ms : null;
 }
